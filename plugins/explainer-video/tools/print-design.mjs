@@ -1,0 +1,30 @@
+import { readFileSync } from "node:fs";
+
+const ROLE = { title: "タイトル", about: "何の動画か", overview: "概要", example: "具体例", summary: "まとめ" };
+const [path, mode = "talk"] = process.argv.slice(2);
+if (!path) {
+  console.error("使い方: node print-design.mjs <設計図> [talk|full]");
+  process.exit(2);
+}
+const d = JSON.parse(readFileSync(path, "utf8"));
+console.log(`# ${d.meta.title}（${d.meta.total_duration_sec}秒）`);
+for (const p of d.meta.key_points) console.log(`要点: ${p}`);
+for (const s of d.scenes) {
+  const t = s.on_screen_text;
+  console.log(`\n[${s.scene_id}] ${ROLE[s.role]} / ${s.link ?? "始め"} / 要点 ${s.point} / ${s.duration_sec}秒 / ${s.fact_ids.join(" ")}`);
+  console.log(`  声: ${s.narration}`);
+  console.log(`  見出し: ${[t.headline, t.subtext].filter(Boolean).join(" ／ ")}`);
+  if (mode === "full") {
+    const v = s.visual_spec;
+    console.log(`  置き方: ${v.layout}`);
+    console.log(`  残す: ${v.keeps.join("、") || "無し"}`);
+    for (const e of v.elements) console.log(`  部品: ${e}`);
+    for (const c of v.cues) console.log(`  ${c.line_id}: ${c.change}`);
+  }
+}
+if (mode !== "full") {
+  for (const o of d.audit.title_options ?? []) console.log(`\n題の案${o.chosen ? "（選んだ）" : ""}: ${o.title}\n  内容: ${o.content}\n  分かる: ${o.clear}\n  見たい: ${o.draw}`);
+  for (const q of d.audit.questions) console.log(`\n問い: ${q.question}\n  答え: ${q.answer}（場面 ${q.scene_ids.join("・")}）`);
+  console.log(`\n言葉: ${d.audit.terms.map((t) => `${t.term}(${t.scene_id})`).join("、") || "無し"}`);
+  for (const k of ["missing_facts", "conflicts"]) for (const v of d.audit[k] ?? []) console.log(`${k}: ${v}`);
+}

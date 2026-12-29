@@ -1,0 +1,16 @@
+{
+  "name": "explainer-video",
+  "owner": {
+    "name": "sogengineer"
+  },
+  "description": "A marketplace with one skill that makes narrated explainer videos in Japanese, from a fact table to a rendered MP4.",
+  "plugins": [
+    {
+      "name": "explainer-video",
+      "source": "./plugins/explainer-video",
+      "description": "Plans, checks, voices and renders a narrated Japanese explainer video with Remotion. Every claim comes from a fact table, a script checks the plan, and a first-time viewer tests the script before anything is drawn.",
+      "tags": ["video", "remotion", "explainer", "japanese", "text-to-speech"],
+      "version": "0.1.0"
+    }
+  ]
+}
