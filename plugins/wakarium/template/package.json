@@ -1,0 +1,24 @@
+{
+  "name": "wakarium-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "step": "node scripts/step.mjs",
+    "shots": "node scripts/shots.mjs",
+    "render": "node scripts/render.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.552",
+    "@remotion/cli": "4.0.552",
+    "@remotion/media": "4.0.552",
+    "@remotion/renderer": "4.0.552",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.552"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

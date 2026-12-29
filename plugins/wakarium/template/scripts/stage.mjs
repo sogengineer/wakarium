@@ -1,0 +1,27 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { filesIn, paths, root, stop } from "./film.mjs";
+
+/** 場所を渡さないと、Remotion は断りなくブラウザをダウンロードする */
+export const browserPath = () => {
+  const found = process.env.FILM_BROWSER ?? filesIn(join(root, "node_modules/.remotion")).find((f) => /^(chrome-)?headless[-_]shell(\.exe)?$/.test(basename(f)));
+  if (!found || !existsSync(found)) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで npx remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
+  return found;
+};
+
+export const openStage = async (film, inputProps) => {
+  const browserExecutable = browserPath();
+  const { bundle } = await import("@remotion/bundler");
+  const { openBrowser, renderStill, selectComposition } = await import("@remotion/renderer");
+  const serveUrl = await bundle({ entryPoint: paths(film).entry, publicDir: join(root, "public") });
+  const puppeteerInstance = await openBrowser("chrome", { browserExecutable });
+  const shared = { serveUrl, inputProps, puppeteerInstance, browserExecutable };
+  const composition = await selectComposition({ ...shared, id: "Film" });
+  return {
+    still: (frame, output, more = {}) => {
+      mkdirSync(dirname(output), { recursive: true });
+      return renderStill({ ...shared, composition, frame, output, ...more });
+    },
+    close: () => puppeteerInstance.close({ silent: true }),
+  };
+};

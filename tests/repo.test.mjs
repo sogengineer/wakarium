@@ -27,6 +27,16 @@ test("名前と版が、どの登録でも同じ", () => {
   assert.match(read(skill), new RegExp(`^---\\nname: ${name}\\n`));
 });
 
+test("README と AGENTS.md の名前が、フォルダと同じ", () => {
+  for (const file of ["README.md", "README.ja.md"]) {
+    const text = read(join(repo, file));
+    assert.ok(text.startsWith(`# ${name}\n`), file);
+    assert.ok(text.includes(`claude plugin marketplace add sogengineer/${name}\nclaude plugin install ${name}@${name}\n`), file);
+  }
+  for (const file of files.filter((f) => f.endsWith(".md"))) for (const [, used] of read(file).matchAll(/(?:plugins|skills)\/([a-z][\w-]*)/g)) assert.equal(used, name, relative(repo, file));
+  assert.ok(JSON.parse(read(join(plugin, ".claude-plugin/plugin.json"))).repository.endsWith(`/${name}`));
+});
+
 test("文書のリンク先がある", () => {
   for (const path of files.filter((f) => f.endsWith(".md"))) {
     for (const [, link] of read(path).matchAll(/\]\((?!https?:)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(join(dirname(path), link)), `${relative(repo, path)} → ${link}`);
@@ -53,7 +63,7 @@ test("手元の場所・メールアドレス・音や動画のファイルを�
 const modules = process.env.TEMPLATE_NODE_MODULES ?? join(plugin, "template/node_modules");
 const uninstalled = !existsSync(join(modules, "typescript")) && "土台の npm install をしていない";
 test("土台の型が正しい", { skip: uninstalled }, () => {
-  const work = mkdtempSync(join(tmpdir(), "explainer-types-"));
+  const work = mkdtempSync(join(tmpdir(), "wakarium-types-"));
   try {
     cpSync(join(plugin, "template"), work, { recursive: true, filter: (path) => !path.split("/").includes("node_modules") });
     symlinkSync(modules, join(work, "node_modules"));

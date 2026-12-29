@@ -1,10 +1,16 @@
-# explainer-video
+# wakarium
 
 Japanese: [README.ja.md](README.ja.md)
 
-A skill for Claude Code. It makes a narrated explainer video in Japanese, for people who know nothing about the topic. It settles the story before it draws anything, so wrong claims and confusing scripts are caught while they are still cheap to fix.
+A skill for Claude Code that makes narrated explainer videos in Japanese. You give it a topic. It writes a script from checked facts, tests the script on a first-time viewer (another AI agent), and draws the video with Remotion.
 
-## It checks the story first, then draws
+![The bundled sample: a title card, then an overview, then an example](docs/sample.gif)
+
+This is the bundled 10-second sample about a made-up library. A finished film has a voice and runs 50 to 220 seconds.
+
+The name joins *wakaru* (わかる, Japanese for "to understand") and *planetarium*: a place you leave understanding what you saw.
+
+## It checks the script before it draws
 
 ```mermaid
 flowchart LR
@@ -25,25 +31,51 @@ flowchart LR
     class M out
 ```
 
+Drawing takes longest, so the skill looks for mistakes in the script first. The video may only state what is in the fact table, and each row of the table names its source.
+
+## The tools stop when a step is missing
+
+One command shows where a film stands and what to run next:
+
+```text
+$ node scripts/step.mjs my-topic
+○ 設計図
+○ 初めて見る人の確かめ
+× 声の了承（利用者）
+...
+足りない物: 声の了承（利用者）: 了承の後に、声か速さが変わった
+```
+
+The render stops with the same kind of message in these cases:
+
+- You have not chosen the title card or the voice, or they changed after you chose.
+- The voice no longer matches the captions, or a scene or the film runs too long.
+- The script, the voice or the drawing changed after the frames were checked.
+
+After a render, the tool also tells you when the MP4 is older than what it was made from. Your choices are recorded in your own words by the agent. The tool cannot tell whether you really said them.
+
 ## Every film opens in the same order
 
 | Order | Part | Job |
 |---|---|---|
-| 1 | Title card | Says what the video is about, in words a newcomer understands, and makes them want to watch. Also the thumbnail |
+| 1 | Title card | Says what the video is about in words a newcomer understands. Also the thumbnail |
 | 2 | What this is about | Who it is for, and what they will know at the end |
 | 3 | Overview | What the topic is, what it is for, and a map of the whole |
-| 4 | Example | One example followed across the map: the trouble first, then the answer |
+| 4 | Example | One example followed across the map. The trouble comes first, then the answer |
 | 5 | Recap | Back to the map, and the answers again |
 
 ## Install
 
-You need Node.js 22.18 or later and `ffmpeg`. For the voice, you need a speech engine with the VOICEVOX-style HTTP API, such as [AivisSpeech](https://aivis-project.com/).
-
 ```sh
-git clone <this repository> explainer-video
-claude plugin marketplace add ./explainer-video
-claude plugin install explainer-video@explainer-video
+claude plugin marketplace add sogengineer/wakarium
+claude plugin install wakarium@wakarium
 ```
+
+You also need:
+
+- Node.js 22.18 or later, and `ffmpeg`.
+- A speech engine that has the same HTTP API as VOICEVOX. The skill was tried with [AivisSpeech](https://aivis-project.com/).
+- An internet connection the first time, because `npm install` downloads Remotion, and Remotion needs its own browser. The skill asks before downloading the browser.
 
 ## Use it
 
@@ -51,29 +83,36 @@ Ask Claude Code:
 
 > Make a two-minute explainer video about how our library's book reservations work, for people who have never used one.
 
-It asks what is missing, shows you the script, lets you pick a voice by ear, and hands you `out/<name>.mp4` and `out/<name>.jpg`.
+The skill asks for what is missing and shows you the script. You pick a voice by ear. You get `out/<name>.mp4` and the thumbnail `out/<name>.jpg`.
 
-To see the bundled 10-second sample (silent, a made-up library):
+To render the sample yourself, without a speech engine:
 
 ```sh
-T=explainer-video/plugins/explainer-video/tools
-node $T/new-project.mjs my-video && cd my-video && npm install
-node ../$T/voice.mjs make --silent --design src/films/sample/design.json --out public/voice/sample
+git clone https://github.com/sogengineer/wakarium.git
+node wakarium/plugins/wakarium/tools/new-project.mjs my-video
+cd my-video
+npm install
+npx remotion browser ensure
 node scripts/render.mjs sample
 ```
 
 ## Limits
 
-- The narration, the prompts and the tools' messages are Japanese. The length limits count Japanese characters.
-- About 50 to 220 seconds per film. 16:9 only, 1920×1080 at 30 fps, no background music.
-- An AI cannot hear the result. You need to listen for accents, pauses and volume.
-- The checks count and compare. They do not know whether a fact in your table is true.
-- Only tried on macOS. The default typeface comes with macOS. On other systems, install Noto Sans JP.
+- The narration, the prompts and the messages of the tools are in Japanese. The length limits count Japanese characters.
+- The video is 16:9, 1920×1080 at 30 fps, with no background music.
+- An AI cannot hear the result. Listen for wrong accents, odd pauses and volume before you publish.
+- The checker counts lengths and compares fact numbers. It cannot tell whether a fact in your table is true.
+- It has only been tried on macOS. The default typeface comes with macOS, so install Noto Sans JP on other systems.
 
-## Licenses of what it uses
+## License
 
-Remotion is free for individuals and for companies with up to 3 employees. Larger companies need a paid license. Each voice has its own terms, and some are non-commercial. See [licenses.md](plugins/explainer-video/skills/explainer-video/references/licenses.md) for the sources and what was not confirmed.
+The skill is under the [MIT License](LICENSE). What it uses has its own terms:
+
+- Remotion is free for individuals and for companies with up to 3 employees. Larger companies need a paid license.
+- Each voice has its own terms, and some do not allow commercial use.
+
+[licenses.md](plugins/wakarium/skills/wakarium/references/licenses.md) lists the sources, and says which terms were not checked.
 
 ## Develop
 
-`npm test` runs every check: the plan checker against broken plans, the voice tool against a fake engine, links, names and types. The type check needs `npm install` in `plugins/explainer-video/template`, and is skipped without it.
+`npm test` runs the tests. The type check needs `npm install` in `plugins/wakarium/template` and is skipped without it. The rules for changes are in [AGENTS.md](AGENTS.md) (Japanese).

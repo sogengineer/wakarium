@@ -1,0 +1,198 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { FPS, filesIn, paths, readJson, root, SCENE_SEC, scenesOf, stop } from "./film.mjs";
+
+/** 付属の見本だけは、利用者の了承と本物の声が無くても書き出せる */
+const isSample = (film) => film === "sample";
+
+export const sha = (...parts) => {
+  const h = createHash("sha256");
+  for (const p of parts) h.update(p).update("\0");
+  return h.digest("hex");
+};
+export const shaOf = (path) => (existsSync(path) ? sha(readFileSync(path)) : null);
+
+export const readProgress = (film) => (existsSync(paths(film).progress) ? readJson(paths(film).progress) : {});
+export const record = (film, key, value) => writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: value }, null, 2)}\n`);
+
+/** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
+export const inputsOf = (film) => {
+  const { src, voice } = paths(film);
+  const used = [...filesIn(src).filter((f) => /\.tsx?$|design\.json$/.test(f)), ...filesIn(join(root, "src/parts")), ...filesIn(voice)];
+  return sha(...used.flatMap((f) => [relative(root, f), readFileSync(f)]));
+};
+
+export const titleText = (design) => JSON.stringify([design.scenes[0].title_lines, design.scenes[0].on_screen_text]);
+export const storyOf = (design) => sha(titleText(design), JSON.stringify(design.scenes.map((s) => [s.role, s.point, s.message])));
+export const readingsOf = (film) => sha(JSON.stringify(readJson(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
+
+const checkDesign = (film) => {
+  const { src, design } = paths(film);
+  const facts = join(src, "facts.md");
+  if (!existsSync(design) || !existsSync(facts)) return `${existsSync(facts) ? design : facts} が無い`;
+  const banned = join(src, "banned.txt");
+  const args = ["--facts", facts, ...(existsSync(banned) ? ["--banned", banned] : []), ...(isSample(film) ? ["--short"] : []), design];
+  const r = spawnSync(process.execPath, [join(root, "scripts/check-design.mjs"), ...args], { encoding: "utf8" });
+  return r.status === 0 ? null : `設計図に外れがある\n${(r.stdout + r.stderr).trim()}`;
+};
+
+const checkVoice = (film) => {
+  const { design, manifest, voice } = paths(film);
+  if (!existsSync(manifest)) return `${manifest} が無い`;
+  const plan = readJson(design);
+  const made = new Map(readJson(manifest).lines.map((l) => [l.line_id, l]));
+  const wrong = plan.scenes
+    .flatMap((s) => s.lines)
+    .filter((l) => {
+      const m = made.get(l.line_id);
+      return !m || m.caption !== l.caption || m.speech !== l.speech || m.sha !== shaOf(join(voice, m.file));
+    });
+  if (wrong.length) return `声が、いまの設計図の文と違う: ${wrong.map((l) => l.line_id).join(",")}`;
+  const scenes = scenesOf(film);
+  const long = scenes.filter((s) => s.length / FPS < SCENE_SEC.least || s.length / FPS > SCENE_SEC.most);
+  if (long.length) return `3〜8秒の外の場面がある: ${long.map((s) => `場面${s.id}（${(s.length / FPS).toFixed(1)}秒）`).join("、")}`;
+  const total = scenes.reduce((sum, s) => sum + s.length, 0) / FPS;
+  const [least, most] = plan.meta.target_sec ?? [0, Number.POSITIVE_INFINITY];
+  if (!isSample(film) && (total < least || total > most)) return `声を入れた長さが ${total.toFixed(1)}秒で、頼まれた ${least}〜${most}秒の外`;
+  return null;
+};
+
+const checkImports = (film) => {
+  const { src, entry } = paths(film);
+  if (!existsSync(entry)) return `${entry} が無い`;
+  const films = join(root, "src/films");
+  const inside = (dir, path) => !relative(dir, path).startsWith("..");
+  const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
+    .filter((f) => /\.tsx?$/.test(f))
+    .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]))
+    .filter(([, to]) => inside(films, to) && !inside(src, to));
+  return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
+};
+
+const CHECK = "node scripts/step.mjs";
+
+/** 手順の順に並べる。show は、いま何が足りないか（足りていれば null） */
+const STEPS = [
+  { key: "design", name: "設計図", show: checkDesign, next: () => "設計図を直し、node scripts/check-design.mjs を流す" },
+  {
+    key: "viewer",
+    name: "初めて見る人の確かめ",
+    show: (film) => {
+      const { viewer } = readProgress(film);
+      if (!viewer) return "まだ見せていない";
+      return viewer.of === storyOf(readJson(paths(film).design)) ? null : "見せた後に、題か、場面の順か、伝えることが変わった";
+    },
+    next: (film) => `viewer-prompt.md で新しいエージェントに見せ、${CHECK} ${film} done viewer "<答えの要点>"`,
+  },
+  {
+    key: "voice-choice",
+    name: "声の了承（利用者）",
+    show: (film) => {
+      const { voice } = readProgress(film);
+      const now = readJson(paths(film).design).meta.voice;
+      if (!voice) return "利用者が、まだ声を選んでいない";
+      return voice.speaker === now?.speaker && voice.speed === now?.speed ? null : "了承の後に、声か速さが変わった";
+    },
+    next: (film) => `voice.mjs try の声を利用者に聞いてもらい、voice.mjs pace の後に ${CHECK} ${film} approve voice "<利用者の言葉>"`,
+  },
+  { key: "voice", name: "声", show: checkVoice, next: () => "文を短くするか直し、voice.mjs make（一部なら --only）で作り直す" },
+  {
+    key: "real-voice",
+    name: "本物の声",
+    show: (film) => {
+      const { speaker, speed } = readJson(paths(film).manifest);
+      const chosen = readProgress(film).voice;
+      if (speaker === null) return "声が無音のまま";
+      return speaker === chosen?.speaker && speed === chosen?.speed ? null : "利用者が選んだ声か速さと違う";
+    },
+    next: () => "voice.mjs make を、選ばれた声の番号と速さで流す",
+  },
+  {
+    key: "readings",
+    name: "読みの確かめ",
+    show: (film) => (readProgress(film).readings?.of === readingsOf(film) ? null : "いまの声の読みを、まだ確かめていない"),
+    next: (film) => `voice.mjs readings で全部の読みを文と比べ、${CHECK} ${film} done readings "<直した所。無ければ無し>"`,
+  },
+  { key: "parts", name: "絵の部品", show: checkImports, next: () => "entry.tsx を書く。2本で使う物は src/parts/ へ移す" },
+  {
+    key: "title",
+    name: "題の1枚の了承（利用者）",
+    show: (film) => {
+      const { title } = readProgress(film);
+      if (!title) return "利用者が、まだ題の1枚を見て選んでいない";
+      if (title.text !== titleText(readJson(paths(film).design))) return "了承の後に、題か添え書きが変わった";
+      const now = shaOf(paths(film).still);
+      return now === null || now === title.image ? null : "了承の後に、題の1枚の見た目が変わった";
+    },
+    next: (film) => `node scripts/title.mjs ${film} の画像を利用者に見せ、${CHECK} ${film} approve title "<利用者の言葉>"`,
+  },
+  {
+    key: "shots",
+    name: "コマの検査",
+    show: (film) => {
+      const { shots } = readProgress(film);
+      if (!shots) return "全部の場面のコマを、まだ撮っていない";
+      return shots.of === inputsOf(film) ? null : "検査の後に、設計図か声か絵が変わった";
+    },
+    next: (film) => `node scripts/shots.mjs ${film} <出すフォルダ>`,
+  },
+  {
+    key: "frames",
+    name: "コマを目で見る",
+    show: (film) => {
+      const { frames } = readProgress(film);
+      return frames?.of === inputsOf(film) ? null : "いまのコマを、まだ見終えていない";
+    },
+    next: (film) => `撮ったコマを1枚ずつ開いて声の文と比べ、${CHECK} ${film} done frames "<直した所と、指摘を残した理由>"`,
+  },
+  {
+    key: "render",
+    name: "書き出し",
+    show: (film) => {
+      const { made, mp4 } = paths(film);
+      if (!existsSync(mp4)) return "まだ書き出していない";
+      if (!existsSync(made)) return "どの設計図と声から作った MP4 か分からない";
+      const m = readJson(made);
+      return m.inputs === inputsOf(film) && m.mp4 === shaOf(mp4) ? null : "MP4 が古い。書き出した後に、設計図か声か絵が変わった";
+    },
+    next: (film) => `node scripts/render.mjs ${film}`,
+  },
+];
+
+const NEEDS = {
+  title: ["design", "voice", "parts"],
+  shots: ["design", "voice", "parts"],
+  render: STEPS.map((s) => s.key).filter((k) => k !== "render"),
+  all: STEPS.map((s) => s.key),
+};
+
+/** 前の手順が欠けると後の手順は読めないので、最初に足りない物で止める */
+export const missing = (film, what) => {
+  const keys = isSample(film) ? NEEDS.title : NEEDS[what];
+  for (const s of STEPS.filter((x) => keys.includes(x.key))) {
+    const why = s.show(film);
+    if (why) return { ...s, why, next: s.next(film) };
+  }
+  return null;
+};
+
+export const list = (film) => {
+  const steps = STEPS.filter((s) => !isSample(film) || NEEDS.title.includes(s.key));
+  const first = missing(film, "all");
+  const at = first ? steps.findIndex((s) => s.key === first.key) : steps.length;
+  return { first, rows: steps.map((s, i) => `${i < at ? "○" : i === at ? "×" : "・"} ${s.name}`), sample: isSample(film) };
+};
+
+export const pass = (film, what) => {
+  const m = missing(film, what);
+  if (m) stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);
+};
+
+export const typecheck = () => {
+  const tsc = join(root, "node_modules/typescript/bin/tsc");
+  if (!existsSync(tsc)) stop("部品が入っていない\n次: このフォルダで npm install");
+  const r = spawnSync(process.execPath, [tsc, "-p", root], { encoding: "utf8" });
+  if (r.status !== 0) stop(`型の検査で落ちた\n${r.stdout.slice(0, 1500)}`);
+};

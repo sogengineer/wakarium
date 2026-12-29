@@ -1,49 +1,13 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
-import { promisify } from "node:util";
-import { plugin } from "./plugin.mjs";
+import { test } from "node:test";
+import { checker, design, engine, node, run, sample, whole, work } from "./helpers.mjs";
 
-const tools = join(plugin, "tools");
-const sample = join(plugin, "template/src/films/sample");
-const work = mkdtempSync(join(tmpdir(), "explainer-test-"));
-after(() => rmSync(work, { recursive: true, force: true }));
-
-const run = async (tool, ...args) => {
-  try {
-    const { stdout } = await promisify(execFile)(process.execPath, [join(tools, tool), ...args]);
-    return { code: 0, out: stdout };
-  } catch (e) {
-    return { code: e.code, out: `${e.stdout}${e.stderr}` };
-  }
-};
-const design = () => JSON.parse(readFileSync(join(sample, "design.json"), "utf8"));
 const check = async (d, ...more) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
   writeFileSync(path, JSON.stringify(d));
-  return run("check-design.mjs", "--facts", join(sample, "facts.md"), ...more, path);
-};
-
-const SHAPE = ["title", "about", "overview", "overview", "overview", "overview", "overview", "example", "example", "summary", "summary"];
-const whole = () => {
-  const d = design();
-  const [title, second] = d.scenes;
-  d.scenes = SHAPE.map((role, i) => {
-    if (role === "title") return title;
-    const s = structuredClone(second);
-    const line_id = `s${String(i + 1).padStart(2, "0")}-1`;
-    const caption = "取り置きを頼んだ本は、ほかの人には貸し出されません。";
-    const link = i <= 2 ? null : i % 2 ? "だから" : "でも";
-    const point = { about: "導入", overview: "導入", example: "1", summary: "まとめ" }[role];
-    const visual_spec = { ...s.visual_spec, cues: [{ line_id, change: "矢印が伸びる" }] };
-    return { ...s, scene_id: i + 1, role, link, point, narration: caption, duration_sec: 5, lines: [{ line_id, caption, speech: caption }], visual_spec, fact_ids: role === "example" ? ["例"] : ["A1"] };
-  });
-  d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, s) => sum + s.duration_sec, 0) * 10) / 10;
-  return d;
+  return node(checker, "--facts", join(sample, "facts.md"), ...more, path);
 };
 
 test("見本の設計図は、短い物として通る", async () => {
@@ -82,6 +46,10 @@ const BROKEN = {
   要点に場面が無い: [(d) => d.meta.key_points.push("場面の無い要点"), "要点2 と、その場面"],
   答える場面の無い問い: [(d) => (d.audit.questions[0].scene_ids = [99]), "答える場面が無い"],
   つなぎの言葉が違う: [(d) => (d.scenes[4].link = "そして"), "link「そして」"],
+  頼まれた長さが無い: [(d) => delete d.meta.target_sec, "meta.target_sec"],
+  頼まれた長さより長い: [(d) => (d.meta.target_sec = [40, 45]), "頼まれた長さは 40〜45秒"],
+  だれのことか分からない: [(d) => (d.scenes[4].on_screen_text.headline = "作る側が見る"), "分からない「側」"],
+  声の速さで数えると長い: [(d) => (d.meta.voice = { chars_per_sec: 3 }), "式では 9.4"],
   "audit が無い": [(d) => delete d.audit, "audit.terms が無い"],
 };
 for (const [name, [spoil, want]] of Object.entries(BROKEN)) {
@@ -100,9 +68,18 @@ test("--fill は、秒・合計・narration を声の文から書き込む", asy
   for (const s of d.scenes) Object.assign(s, { duration_sec: 0, narration: "" });
   const path = join(work, "fill.json");
   writeFileSync(path, JSON.stringify(d));
-  const { code, out } = await run("check-design.mjs", "--fill", "--short", "--facts", join(sample, "facts.md"), path);
+  const { code, out } = await node(checker, "--fill", "--short", "--facts", join(sample, "facts.md"), path);
   assert.equal(code, 0, out);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), design());
+});
+
+test("向きを言う「内側」は通し、「それ」は知らせるだけにする", async () => {
+  const d = whole();
+  d.scenes[1].on_screen_text.headline = "内側と両側";
+  d.scenes[1].lines[0].caption = d.scenes[1].narration = "それを頼んだ本は、ほかの人には貸し出されないのです。";
+  const { code, out } = await check(d);
+  assert.equal(code, 0, out);
+  assert.match(out, /知らせ.*「それ」/);
 });
 
 test("使わない言葉があれば落ちる", async () => {
@@ -139,34 +116,27 @@ test("エンジン無しで、字数に合う長さの無音を作る", async ()
   }
 });
 
-const engine = async (use) => {
-  const wav = readFileSync(join(work, "silent/s01-1.wav"));
-  const asked = [];
-  const server = createServer((req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    asked.push(`${req.method} ${url.pathname} ${url.searchParams.get("speaker") ?? ""}`.trim());
-    if (url.pathname === "/speakers") return res.end(JSON.stringify([{ name: "声A", styles: [{ id: 7, name: "ふつう" }] }]));
-    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [{ text: "ホ" }, { text: "ン" }], pause_mora: null }] }));
-    return res.end(wav);
-  });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  try {
-    await use(`http://127.0.0.1:${server.address().port}`, asked);
-  } finally {
-    server.close();
-  }
-};
-
 test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", () =>
   engine(async (url, asked) => {
     assert.match((await run("voice.mjs", "list", "--url", url)).out, /7\t声A（ふつう）/);
     const tried = await run("voice.mjs", "try", "--url", url, "--speaker", "7,8", "--out", join(work, "try"), "--text", "本です。");
     assert.equal(tried.code, 0, tried.out);
     assert.ok(existsSync(join(work, "try/voice-7.wav")) && existsSync(join(work, "try/voice-8.wav")));
-    const made = await run("voice.mjs", "make", "--url", url, "--speaker", "7", "--design", join(sample, "design.json"), "--out", join(work, "voice"));
-    assert.equal(made.code, 0, made.out);
-    assert.match(made.out, /読み: ホン/);
-    assert.equal(asked.filter((a) => a === "POST /synthesis 7").length, 1 + design().scenes.length);
+    const path = join(work, "voiced.json");
+    writeFileSync(path, JSON.stringify(design()));
+    const to = ["--url", url, "--speaker", "7", "--design", path, "--out", join(work, "voice")];
+    const early = await run("voice.mjs", "make", ...to);
+    assert.equal(early.code, 2);
+    assert.match(early.out, /まだ測っていない/);
+    assert.equal((await run("voice.mjs", "pace", ...to)).code, 0);
+    assert.ok(Math.abs(JSON.parse(readFileSync(path, "utf8")).meta.voice.chars_per_sec - 6) < 0.1);
+    const count = () => asked.filter((a) => a === "POST /synthesis 7").length;
+    const start = count();
+    assert.equal((await run("voice.mjs", "make", ...to)).code, 0);
+    assert.equal(count(), start + design().scenes.length);
+    assert.equal((await run("voice.mjs", "make", ...to, "--only", "s02-1")).code, 0);
+    assert.equal(count(), start + 1 + design().scenes.length);
+    assert.equal((await run("voice.mjs", "make", ...to, "--only", "s99-1")).code, 2);
   }));
 
 test("エンジンが起きていなければ、そう言って止まる", async () => {
@@ -179,6 +149,7 @@ test("新しいフォルダを作り、中身のあるフォルダには書か�
   const to = join(work, "project");
   assert.equal((await run("new-project.mjs", to)).code, 0);
   assert.ok(existsSync(join(to, "src/films/sample/design.json")));
+  assert.ok(existsSync(join(to, "public/voice/sample/manifest.json")));
   assert.ok(!existsSync(join(to, "node_modules")));
   assert.equal((await run("new-project.mjs", to)).code, 1);
 });

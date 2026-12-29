@@ -1,0 +1,12 @@
+{
+  "name": "wakarium",
+  "version": "0.1.0",
+  "description": "Makes a narrated Japanese explainer video with Remotion: fact table, scene plan, first-time-viewer test, voice, frames, MP4.",
+  "author": {
+    "name": "sogengineer"
+  },
+  "homepage": "https://github.com/sogengineer/wakarium",
+  "repository": "https://github.com/sogengineer/wakarium",
+  "license": "MIT",
+  "keywords": ["video", "remotion", "explainer", "japanese", "text-to-speech"]
+}
