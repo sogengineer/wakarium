@@ -1,12 +1,15 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values: opt, positionals: designs } = parseArgs({
   allowPositionals: true,
-  options: { facts: { type: "string" }, banned: { type: "string" }, fill: { type: "boolean", default: false }, short: { type: "boolean", default: false } },
+  options: { fill: { type: "boolean", default: false }, short: { type: "boolean", default: false } },
 });
-if (!opt.facts || designs.length === 0) {
-  console.error("使い方: node check-design.mjs --facts <事実の表> [--banned <使わない言葉を1行に1つ書いたファイル>] [--fill] [--short] <設計図>…\n  --fill   秒・合計・narration を、声の文から計算して書き込む\n  --short  見本や抜き出しなど、一部の役しか無い短い物。役ごとの場面の数と秒を見ない");
+if (designs.length === 0) {
+  console.error(
+    "使い方: node scripts/check-design.mjs [--fill] [--short] <設計図>…\n  設計図と同じフォルダの facts.md（事実の表）と、あれば banned.txt（使わない言葉を1行に1つ）も読む\n  --fill   秒・合計・narration を、声の文から計算して書き込む\n  --short  見本や抜き出しなど、一部の役しか無い短い物。役ごとの場面の数と秒を見ない",
+  );
   process.exit(2);
 }
 
@@ -29,13 +32,10 @@ const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そ�
 const WHICH = /(?:これ|それ|あれ)(?!ぞれ|から|でも|まで|ら)/g;
 const LINKS = ["だから", "でも", "たとえば", "すると", "次に"];
 const EXAMPLE = "例";
-const facts = new Set([...readFileSync(opt.facts, "utf8").matchAll(/^\|\s*([A-Z]\d+)\s*\|/gm)].map((m) => m[1]));
-const banned = opt.banned
-  ? readFileSync(opt.banned, "utf8")
-      .split("\n")
-      .map((w) => w.trim())
-      .filter(Boolean)
-  : [];
+const beside = (design, name) => {
+  const path = join(dirname(design), name);
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+};
 const len = (s) => [...(s ?? "")].length;
 const round = (n) => Math.round(n * 10) / 10;
 
@@ -104,7 +104,7 @@ const checkLines = (say, s, ids) => {
   for (const c of cues) if (!lines.some((l) => l.line_id === c.line_id)) say(`cues の ${c.line_id} が文に無い`);
 };
 
-const checkScene = (say, s, before, ids, pace) => {
+const checkScene = (say, s, before, ids, { pace, facts, banned }) => {
   const isTitle = s.role === ORDER[0];
   const text = (s.lines ?? []).map((l) => l.caption).join("");
   const { headline = "", subtext = null } = s.on_screen_text ?? {};
@@ -163,11 +163,21 @@ let bad = 0;
 for (const path of designs) {
   const d = JSON.parse(readFileSync(path, "utf8"));
   const missing = ["meta.title", "meta.key_points", "scenes.0", "audit.terms", "audit.questions"].filter((k) => k.split(".").reduce((v, key) => v?.[key], d) === undefined);
+  const table = beside(path, "facts.md");
+  if (table === null) missing.push("同じフォルダの facts.md");
   const out = missing.map((k) => `${k} が無い`);
   if (missing.length === 0) {
     if (opt.fill) fill(path, d);
+    const known = {
+      pace: paceOf(d),
+      facts: new Set([...table.matchAll(/^\|\s*([A-Z]\d+)\s*\|/gm)].map((m) => m[1])),
+      banned: (beside(path, "banned.txt") ?? "")
+        .split("\n")
+        .map((w) => w.trim())
+        .filter(Boolean),
+    };
     const ids = new Set();
-    for (const [i, s] of d.scenes.entries()) checkScene((what) => out.push(`場面${s.scene_id}: ${what}`), s, d.scenes[i - 1], ids, paceOf(d));
+    for (const [i, s] of d.scenes.entries()) checkScene((what) => out.push(`場面${s.scene_id}: ${what}`), s, d.scenes[i - 1], ids, known);
     checkTitle((what) => out.push(`題: ${what}`), d);
     if (!opt.short) checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
     checkWhole((what) => out.push(`全体: ${what}`), d);

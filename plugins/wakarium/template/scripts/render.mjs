@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { totalFrames } from "../src/parts/timeline.ts";
 import { FPS, paths, readJson, root, scenesOf, stop } from "./film.mjs";
@@ -10,7 +11,7 @@ import { takeTitle } from "./title.mjs";
 const [film] = process.argv.slice(2);
 if (!film) stop("使い方: node scripts/render.mjs <動画の名前>");
 pass(film, "render");
-typecheck();
+typecheck(film);
 
 const { entry, manifest, still, made, mp4: out, poster } = paths(film);
 const inputs = inputsOf(film);
@@ -18,10 +19,13 @@ const scenes = scenesOf(film);
 const browser = browserPath();
 const image = await takeTitle(film);
 const { title } = readProgress(film);
-if (title && title.image !== image) stop(`止めた: 題の1枚が、利用者の了承した絵と違う\n次: ${still} を利用者に見せ、node scripts/step.mjs ${film} approve title "<利用者の言葉>"`);
+if (title && title.image !== image) stop(`止めた: 題の1枚が、利用者の了承した絵と違う\n次: ${still} を利用者に見せ、node scripts/step.mjs ${film} approve title <利用者の言葉を書いたファイル>`);
 
 mkdirSync(join(root, "out"), { recursive: true });
-const raw = join(root, "out", `${film}-raw.mp4`);
+/** out/ に置くと、ほかの動画の MP4 と名がぶつかる */
+const scratch = mkdtempSync(join(tmpdir(), "film-"));
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+const raw = join(scratch, "raw.mp4");
 
 const run = (cmd, args) => {
   const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
@@ -40,7 +44,6 @@ const silent = !Number.isFinite(Number(heard.input_i));
 const known = `measured_I=${heard.input_i}:measured_TP=${heard.input_tp}:measured_LRA=${heard.input_lra}:measured_thresh=${heard.input_thresh}:offset=${heard.target_offset}:linear=true`;
 const level = silent ? [] : ["-af", `loudnorm=${goal}:${known}`];
 run("ffmpeg", ["-v", "error", "-y", "-i", raw, "-c:v", "copy", ...level, "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]);
-rmSync(raw);
 
 const { streams, format } = JSON.parse(run("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", out]).stdout);
 const v = streams.find((s) => s.codec_type === "video");
@@ -63,6 +66,6 @@ if (inputsOf(film) !== inputs) {
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 }
-const { speaker, speed } = readJson(manifest);
-writeFileSync(made, `${JSON.stringify({ inputs, mp4: shaOf(out), title: readJson(paths(film).design).meta.title, speaker, speed, at: new Date().toISOString() }, null, 2)}\n`);
+const { voice } = readJson(manifest).lines[0];
+writeFileSync(made, `${JSON.stringify({ inputs, mp4: shaOf(out), title: readJson(paths(film).design).meta.title, voice, at: new Date().toISOString() }, null, 2)}\n`);
 console.log(`使った物の指紋 → ${made}`);

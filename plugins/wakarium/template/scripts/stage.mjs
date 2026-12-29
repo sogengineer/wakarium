@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { filesIn, paths, root, stop } from "./film.mjs";
+import { filesIn, paths, root, stop, writeEntry } from "./film.mjs";
 
 /** 場所を渡さないと、Remotion は断りなくブラウザをダウンロードする */
 export const browserPath = () => {
@@ -11,6 +11,7 @@ export const browserPath = () => {
 
 export const openStage = async (film, inputProps) => {
   const browserExecutable = browserPath();
+  writeEntry(film);
   const { bundle } = await import("@remotion/bundler");
   const { openBrowser, renderStill, selectComposition } = await import("@remotion/renderer");
   const serveUrl = await bundle({ entryPoint: paths(film).entry, publicDir: join(root, "public") });

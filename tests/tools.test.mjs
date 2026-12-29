@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { checker, design, engine, node, run, sample, whole, work } from "./helpers.mjs";
 
-const check = async (d, ...more) => {
+const check = async (d, { more = [], banned } = {}) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
   writeFileSync(path, JSON.stringify(d));
-  return node(checker, "--facts", join(sample, "facts.md"), ...more, path);
+  cpSync(join(sample, "facts.md"), join(dirname(path), "facts.md"));
+  if (banned) writeFileSync(join(dirname(path), "banned.txt"), banned);
+  return node(checker, ...more, path);
 };
 
 test("見本の設計図は、短い物として通る", async () => {
-  const { code, out } = await check(design(), "--short");
+  const { code, out } = await check(design(), { more: ["--short"] });
   assert.equal(code, 0, out);
 });
 
@@ -66,9 +68,10 @@ test("--fill は、秒・合計・narration を声の文から書き込む", asy
   const d = design();
   d.meta.total_duration_sec = 0;
   for (const s of d.scenes) Object.assign(s, { duration_sec: 0, narration: "" });
-  const path = join(work, "fill.json");
+  const path = join(mkdtempSync(join(work, "fill-")), "design.json");
+  cpSync(join(sample, "facts.md"), join(dirname(path), "facts.md"));
   writeFileSync(path, JSON.stringify(d));
-  const { code, out } = await node(checker, "--fill", "--short", "--facts", join(sample, "facts.md"), path);
+  const { code, out } = await node(checker, "--fill", "--short", path);
   assert.equal(code, 0, out);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), design());
 });
@@ -83,9 +86,7 @@ test("向きを言う「内側」は通し、「それ」は知らせるだけ�
 });
 
 test("使わない言葉があれば落ちる", async () => {
-  const words = join(work, "banned.txt");
-  writeFileSync(words, "取り置き\n");
-  const { code, out } = await check(whole(), "--banned", words);
+  const { code, out } = await check(whole(), { banned: "取り置き\n" });
   assert.equal(code, 1);
   assert.match(out, /使わない言葉「取り置き」/);
 });
@@ -119,17 +120,19 @@ test("エンジン無しで、字数に合う長さの無音を作る", async ()
 test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", () =>
   engine(async (url, asked) => {
     assert.match((await run("voice.mjs", "list", "--url", url)).out, /7\t声A（ふつう）/);
-    const tried = await run("voice.mjs", "try", "--url", url, "--speaker", "7,8", "--out", join(work, "try"), "--text", "本です。");
-    assert.equal(tried.code, 0, tried.out);
-    assert.ok(existsSync(join(work, "try/voice-7.wav")) && existsSync(join(work, "try/voice-8.wav")));
     const path = join(work, "voiced.json");
     writeFileSync(path, JSON.stringify(design()));
-    const to = ["--url", url, "--speaker", "7", "--design", path, "--out", join(work, "voice")];
+    const to = ["--url", url, "--design", path, "--out", join(work, "voice")];
     const early = await run("voice.mjs", "make", ...to);
     assert.equal(early.code, 2);
-    assert.match(early.out, /まだ測っていない/);
-    assert.equal((await run("voice.mjs", "pace", ...to)).code, 0);
-    assert.ok(Math.abs(JSON.parse(readFileSync(path, "utf8")).meta.voice.chars_per_sec - 6) < 0.1);
+    assert.match(early.out, /利用者が選んだ声が、設計図にまだ無い/);
+    const tried = await run("voice.mjs", "try", "--url", url, "--design", path, "--line", "s02-1", "--speaker", "7,8", "--speed", "1.1", "--out", join(work, "try"));
+    assert.equal(tried.code, 0, tried.out);
+    assert.ok(existsSync(join(work, "try/voice-8-x1.1.wav")));
+    assert.equal((await run("voice.mjs", "pace", "--url", url, "--design", path, "--picked", join(work, "try/voice-7-x1.1.wav"))).code, 0);
+    const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
+    assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1.1, "にせ 1.0"]);
+    assert.ok(Math.abs(voice.chars_per_sec - 6.6) < 0.1);
     const count = () => asked.filter((a) => a === "POST /synthesis 7").length;
     const start = count();
     assert.equal((await run("voice.mjs", "make", ...to)).code, 0);

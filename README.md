@@ -43,12 +43,12 @@ $ node scripts/step.mjs my-topic
 ○ 初めて見る人の確かめ
 × 声の了承（利用者）
 ...
-足りない物: 声の了承（利用者）: 了承の後に、声か速さが変わった
+足りない物: 声の了承（利用者）: 了承の後に、声か速さかエンジンが変わった
 ```
 
 The render stops with the same kind of message in these cases:
 
-- You have not chosen the title card or the voice, or they changed after you chose.
+- You have not chosen the title card or the voice, or they changed after you chose. A new version of the speech engine counts as a change.
 - The voice no longer matches the captions, or a scene or the film runs too long.
 - The script, the voice or the drawing changed after the frames were checked.
 

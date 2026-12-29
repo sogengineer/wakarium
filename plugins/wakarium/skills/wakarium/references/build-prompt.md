@@ -33,8 +33,7 @@
 
 書き込んでよいのは `src/films/{{FILM}}/` の中だけです。
 
-- `figures.tsx`: `export const figures: Record<number, FC>`（場面の番号 → 図の部品）
-- `entry.tsx`: 手本の `entry.tsx` と同じ形。設計図・声・図をつなぐ。設計図の `use_path` が true なら、`filmRoot` に `roadmap`（形は `src/parts/Roadmap.tsx` の `RoadmapPlan`。`labels` は `path_labels`）も渡す
+- `figures.tsx`: `export const figures: Record<number, FC>`（場面の番号 → 図の部品）。設計図の `use_path` が true なら、`export const roadmap: RoadmapPlan`（形は `src/parts/Roadmap.tsx`。`labels` は `path_labels`）も出す。設計図と声は、道具が動画の名からつなぐ
 - `Scene02.tsx` のように、1場面に1つの部品
 - `place.ts`: 何度も出る部品の位置と大きさ。場面をまたいで同じ物は、必ずここから取る
 - `shapes.tsx`: この動画の2つ以上の場面で使う形。`src/parts/` にある形は描き直さない
@@ -81,14 +80,14 @@
 3. 持ち場の表を決める（`place.ts`）。どの部品が、どの場面からどの場面まで、どこにいるか。
 4. 場面1（タイトルの1枚）を先に描き、`node scripts/title.mjs {{FILM}}` で1枚にする。利用者の了承がまだなら、ここで画像を返して終わる。了承を自分で記録しない。
 5. 残りの場面を順に作る。先に全部の場面を荒く作り、通して見てから、細部を直す。
-6. 型を確かめる: `npm run typecheck`
+6. 型は、次の撮影の前に、道具がこの動画の分だけを確かめる
 7. コマを撮って見る: `node scripts/shots.mjs {{FILM}} {{SHOTS}}`
    - 場面ごとに「入れ替わる途中・3割・5割・7割・最後」の5枚を撮り、はみ出し・文字の重なり・小さい文字・文字に掛かる線や部品を機械でも数える。番号を渡せば、その場面だけ撮る（例 `3,4`）。
    - 「入れ替わる途中」の外の4枚は、**1枚ずつ開いて、自分の目で見る**。機械は、置き方の悪さ・意味の通らなさ・逆を向いた矢印を見つけない。
    - 1枚ごとに確かめる: 声を聞かずに、この絵だけで何の話か分かるか／いちばん見てほしい所が、いちばん目立つか／余白が偏っていないか／動く途中で、消えるはずの物が残っていないか／前の場面からつながって見えるか。
    - タイトルの1枚は、横 480px に縮めて開く。題が読めて、絵の形が分かるか。場面2の「入れ替わる途中」で、題の1枚のめくれる端が見えるか。
    - 直したら撮り直し、最後に全部の場面を撮る。残す指摘があれば、理由を報告に書く。
-8. 見終えたら記録する: `node scripts/step.mjs {{FILM}} done frames "<直した所と、指摘を残した理由>"`
+8. 見終えたら、直した所と、指摘を残した理由をファイルに書いて記録する: `node scripts/step.mjs {{FILM}} done frames <words.txt>`
 9. 書き出す: `node scripts/render.mjs {{FILM}}`。止められたら、出た文のとおりにする。
 10. 書き出した `out/{{FILM}}.mp4` から、声の途中のコマを6枚ほど `ffmpeg` で取り出して見る。
 

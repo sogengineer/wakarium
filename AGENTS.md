@@ -14,6 +14,8 @@
 |---|---|
 | `check-design.mjs` の決まり | `design-format.md` の表、壊した設計図の試験 |
 | 手順・了承・止める条件 | `scripts/gate.mjs`、SKILL.md の「The gate」、`tests/gate.test.mjs` の壊した見本 |
+| 見本（`src/films/sample/`） | `gate.mjs` の `SAMPLE`（値は `npm test` が言う）、README の `docs/sample.gif` |
+| SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く。`npm test` が、書いてあるとおりに流す |
 | 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、見本の `design.json` |
 | 版 | `plugin.json` と `marketplace.json` の両方 |
 | 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す |

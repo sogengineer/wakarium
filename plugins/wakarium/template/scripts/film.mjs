@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timeline } from "../src/parts/timeline.ts";
@@ -20,7 +20,9 @@ export const paths = (film) => {
     src,
     voice,
     design: join(src, "design.json"),
-    entry: join(src, "entry.tsx"),
+    figures: join(src, "figures.tsx"),
+    entry: join(root, ".film", `${film}.tsx`),
+    tsconfig: join(root, ".film", `${film}.json`),
     progress: join(src, "progress.json"),
     manifest: join(voice, "manifest.json"),
     still: join(root, "out", `${film}-title.png`),
@@ -44,3 +46,22 @@ export const filesIn = (dir) =>
     : [];
 
 export const scenesOf = (film) => timeline(readJson(paths(film).design), readJson(paths(film).manifest), FPS);
+
+/** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
+export const writeEntry = (film) => {
+  const { entry, tsconfig } = paths(film);
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(
+    entry,
+    `import { registerRoot } from "remotion";
+import voice from "../public/voice/${film}/manifest.json";
+import script from "../src/films/${film}/design.json";
+import * as drawn from "../src/films/${film}/figures";
+import { type Drawn, filmRoot } from "../src/parts/FilmRoot";
+
+const { figures, roadmap }: Drawn = drawn;
+registerRoot(filmRoot({ script, voice, voiceDir: "voice/${film}", figures, roadmap }));
+`,
+  );
+  writeFileSync(tsconfig, JSON.stringify({ extends: "../tsconfig.json", include: [`${film}.tsx`] }));
+};

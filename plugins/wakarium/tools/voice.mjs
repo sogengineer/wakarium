@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
   node voice.mjs list
-  node voice.mjs try  --speaker <番号,番号,…> --out <フォルダ> --text <聞き比べる文>
-  node voice.mjs pace --speaker <番号> --design <設計図> [--speed 1.0]   選んだ声の速さを測り、設計図に書く
-  node voice.mjs make --speaker <番号> --design <設計図> --out <フォルダ> [--speed 1.0] [--only <作り直す line_id を , で>]
+  node voice.mjs try  --design <設計図> --line <聞き比べる line_id> --speaker <番号,番号,…> [--speed 1.0] --out <フォルダ>
+  node voice.mjs pace --design <設計図> --picked <try が作った中で、利用者が選んだ WAV>   速さを測り、選んだ声を設計図に書く
+  node voice.mjs make --design <設計図> --out <フォルダ> [--only <作り直す line_id を , で>]   設計図に書いた声で作る
   node voice.mjs make --silent --design <設計図> --out <フォルダ>   エンジン無しで、同じ長さの無音を作る
   node voice.mjs readings --design <設計図> --out <フォルダ>   文と読みを並べ、読みの分かれる字を知らせる
   エンジンの場所は --url か環境変数 TTS_URL（ふだんは http://127.0.0.1:10101）`;
@@ -27,7 +27,8 @@ const { values: opt, positionals } = parseArgs({
     url: { type: "string", default: process.env.TTS_URL ?? "http://127.0.0.1:10101" },
     speaker: { type: "string" },
     out: { type: "string" },
-    text: { type: "string" },
+    line: { type: "string" },
+    picked: { type: "string" },
     design: { type: "string" },
     only: { type: "string" },
     speed: { type: "string", default: "1" },
@@ -80,7 +81,14 @@ const silence = (sec) => {
   return buf;
 };
 
-const say = async (text, speaker) => {
+/** 番号は、エンジンや版が違えば別の声を指す */
+const engineName = async () => {
+  const { brand_name, name } = await (await ask("/engine_manifest")).json();
+  return `${brand_name ?? name} ${await (await ask("/version")).json()}`;
+};
+const sameVoice = (a, b) => a?.speaker === b?.speaker && a?.speed === b?.speed && a?.engine === b?.engine;
+
+const say = async (text, { speaker, speed }) => {
   const query = await (await post("/audio_query", { speaker, text })).json();
   Object.assign(query, { speedScale: speed, prePhonemeLength: 0.05, postPhonemeLength: 0.05, outputSamplingRate: RATE, outputStereo: false });
   const kana = query.accent_phrases.map((p) => p.moras.map((m) => m.text).join("") + (p.pause_mora ? "、" : "")).join("");
@@ -92,12 +100,19 @@ const list = async () => {
 };
 
 const tryVoices = async () => {
-  if (!opt.speaker || !opt.out || !opt.text) stop(USAGE);
+  if (!opt.speaker || !opt.out || !opt.design || !opt.line) stop(USAGE);
+  const line = readDesign()
+    .scenes.flatMap((s) => s.lines)
+    .find((l) => l.line_id === opt.line);
+  if (!line) stop(`${opt.line} は設計図に無い`);
+  const engine = await engineName();
   mkdirSync(opt.out, { recursive: true });
   for (const speaker of opt.speaker.split(",")) {
-    const { wav, kana } = await say(opt.text, speaker);
-    const file = join(opt.out, `voice-${speaker}.wav`);
+    const voice = { speaker, speed, engine };
+    const { wav, kana } = await say(line.speech, voice);
+    const file = join(opt.out, `voice-${speaker}-x${speed}.wav`);
     writeFileSync(file, wav);
+    writeFileSync(`${file}.json`, JSON.stringify(voice));
     console.log(`${file} 速さ${speed} ${wavSeconds(wav).toFixed(1)}秒 読み: ${kana}`);
   }
 };
@@ -105,8 +120,16 @@ const tryVoices = async () => {
 const fingerprint = (buf) => createHash("sha256").update(buf).update("\0").digest("hex");
 const readDesign = () => JSON.parse(readFileSync(opt.design, "utf8"));
 
+const sameEngine = async (voice) => {
+  const now = await engineName();
+  if (voice.engine !== now) stop(`止めた: 声を選んだときのエンジン（${voice.engine}）と、いまのエンジン（${now}）が違う\n次: 元のエンジンを起こすか、voice.mjs try で選び直してもらう`);
+};
+
 const pace = async () => {
-  if (!opt.design || !opt.speaker) stop(USAGE);
+  if (!opt.design || !opt.picked) stop(USAGE);
+  if (!existsSync(`${opt.picked}.json`)) stop(`${opt.picked} は、try が作った声でない`);
+  const voice = JSON.parse(readFileSync(`${opt.picked}.json`, "utf8"));
+  await sameEngine(voice);
   const d = readDesign();
   const longest = d.scenes
     .flatMap((s) => s.lines)
@@ -116,9 +139,9 @@ const pace = async () => {
   let sec = 0;
   for (const l of longest) {
     chars += [...l.caption].length;
-    sec += wavSeconds((await say(l.speech, opt.speaker)).wav);
+    sec += wavSeconds((await say(l.speech, voice)).wav);
   }
-  d.meta.voice = { speaker: opt.speaker, speed, chars_per_sec: Number((chars / sec).toFixed(2)) };
+  d.meta.voice = { ...voice, chars_per_sec: Number((chars / sec).toFixed(2)) };
   writeFileSync(opt.design, `${JSON.stringify(d, null, 2)}\n`);
   console.log(`1秒に ${d.meta.voice.chars_per_sec}字（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文を短くしてから make`);
 };
@@ -137,17 +160,19 @@ const readings = () => {
 };
 
 const make = async () => {
-  if (!opt.design || !opt.out || (!opt.speaker && !opt.silent)) stop(USAGE);
+  if (!opt.design || !opt.out) stop(USAGE);
   const { scenes, meta } = readDesign();
-  if (!opt.silent && (meta.voice?.speaker !== opt.speaker || meta.voice?.speed !== speed)) stop(`止めた: 声 ${opt.speaker}（速さ ${speed}）で話す長さを、まだ測っていない\n次: voice.mjs pace --speaker ${opt.speaker} --speed ${speed} --design ${opt.design}`);
+  if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.mjs try で聞き比べてもらい、選ばれた WAV を voice.mjs pace --picked に渡す");
+  const voice = opt.silent ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
+  if (voice) await sameEngine(voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
   const kept = new Map(opt.only ? JSON.parse(readFileSync(join(opt.out, "manifest.json"), "utf8")).lines.map((l) => [l.line_id, l]) : []);
   for (const id of opt.only?.split(",") ?? [])
     if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
     else kept.delete(id);
-  const stale = lines.filter((l) => opt.only && !opt.only.split(",").includes(l.line_id) && (kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption));
-  if (stale.length) stop(`文が設計図と違うのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}`);
+  const stale = lines.filter((l) => opt.only && !opt.only.split(",").includes(l.line_id) && (kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption || !sameVoice(kept.get(l.line_id)?.voice, voice)));
+  if (stale.length) stop(`文か声が設計図と違うのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}`);
   const made = lines.map((l) => kept.get(l.line_id));
   let next = 0;
   const worker = async () => {
@@ -155,14 +180,14 @@ const make = async () => {
       const at = next++;
       if (made[at]) continue;
       const l = lines[at];
-      const { wav, kana } = opt.silent ? { wav: silence([...l.caption].length / (meta.voice?.chars_per_sec ?? 6)), kana: null } : await say(l.speech, opt.speaker);
+      const { wav, kana } = opt.silent ? { wav: silence([...l.caption].length / (meta.voice?.chars_per_sec ?? 6)), kana: null } : await say(l.speech, voice);
       const file = `${l.line_id}.wav`;
       writeFileSync(join(opt.out, file), wav);
-      made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, sha: fingerprint(wav) };
+      made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
     }
   };
   await Promise.all([worker(), worker()]);
-  writeFileSync(join(opt.out, "manifest.json"), `${JSON.stringify({ speaker: opt.silent ? null : opt.speaker, speed, lines: made }, null, 1)}\n`);
+  writeFileSync(join(opt.out, "manifest.json"), `${JSON.stringify({ lines: made }, null, 1)}\n`);
   const sec = made.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${made.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
   const spoken = new Map(made.map((l) => [l.line_id, l.duration_sec]));

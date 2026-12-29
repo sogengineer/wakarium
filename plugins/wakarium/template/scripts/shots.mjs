@@ -7,7 +7,7 @@ import { takeTitle } from "./title.mjs";
 const [film, outDir, pick = "all"] = process.argv.slice(2);
 if (!film || !outDir) stop("使い方: node scripts/shots.mjs <動画の名前> <出すフォルダ> [場面の番号を , で。書かなければ全部]");
 pass(film, "shots");
-typecheck();
+typecheck(film);
 
 const before = inputsOf(film);
 const scenes = scenesOf(film);

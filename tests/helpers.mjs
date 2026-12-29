@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +13,10 @@ export const sample = join(plugin, "template/src/films/sample");
 export const work = mkdtempSync(join(tmpdir(), "wakarium-test-"));
 after(() => rmSync(work, { recursive: true, force: true }));
 
+export const extra = { env: process.env };
 export const node = async (path, ...args) => {
   try {
-    const { stdout } = await promisify(execFile)(process.execPath, [path, ...args]);
+    const { stdout } = await promisify(execFile)(process.execPath, [path, ...args], { cwd: extra.cwd, env: extra.env });
     return { code: 0, out: stdout };
   } catch (e) {
     return { code: e.code, out: `${e.stdout}${e.stderr}` };
@@ -44,12 +45,14 @@ export const whole = () => {
 };
 
 /** 1秒に pace 字で話す、にせのエンジン */
-export const engine = async (use, pace = 6) => {
+export const engine = async (use, { pace = 6, version = () => "1.0" } = {}) => {
   const asked = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     asked.push(`${req.method} ${url.pathname} ${url.searchParams.get("speaker") ?? ""}`.trim());
     if (url.pathname === "/speakers") return res.end(JSON.stringify([{ name: "声A", styles: [{ id: 7, name: "ふつう" }] }]));
+    if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: "にせ" }));
+    if (url.pathname === "/version") return res.end(JSON.stringify(version()));
     if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
     const body = [];
     for await (const part of req) body.push(part);
@@ -74,4 +77,32 @@ export const engine = async (use, pace = 6) => {
   } finally {
     server.close();
   }
+};
+
+const tool = (path, body) => {
+  writeFileSync(path, `#!${process.execPath}\n${body}`);
+  chmodSync(path, 0o755);
+};
+/** 絵を描く部品と ffmpeg の代わり。道具が、いつ・どこへ書くかだけを確かめる */
+export const fakeRenderer = (project) => {
+  const lib = join(project, "node_modules");
+  for (const [name, body] of [
+    ["bundler", "exports.bundle = async () => 'site';"],
+    ["renderer", "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output }) => writeFileSync(output, 'still');"],
+  ]) {
+    mkdirSync(join(lib, "@remotion", name), { recursive: true });
+    writeFileSync(join(lib, "@remotion", name, "index.js"), body);
+    writeFileSync(join(lib, "@remotion", name, "package.json"), JSON.stringify({ name: `@remotion/${name}`, main: "index.js" }));
+  }
+  mkdirSync(join(lib, "typescript/bin"), { recursive: true });
+  writeFileSync(join(lib, "typescript/bin/tsc"), "");
+  mkdirSync(join(lib, ".bin"), { recursive: true });
+  tool(join(lib, ".bin/remotion"), "process.getBuiltinModule('fs').writeFileSync(process.argv[5], 'raw');");
+  const bin = join(project, "fake-bin");
+  mkdirSync(bin, { recursive: true });
+  tool(join(bin, "ffmpeg"), `if (process.argv.at(-1) === "-") console.error('{"input_i":"-inf"}'); else process.getBuiltinModule("fs").writeFileSync(process.argv.at(-1), "made");`);
+  tool(join(bin, "ffprobe"), `console.log(JSON.stringify({ streams: [{ codec_type: "video", width: 1920, height: 1080, avg_frame_rate: "30/1" }, { codec_type: "audio" }], format: { duration: process.env.FAKE_SEC } }));`);
+  const browser = join(bin, "browser");
+  writeFileSync(browser, "");
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}`, FILM_BROWSER: browser };
 };
