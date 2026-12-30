@@ -21,7 +21,7 @@
 | 担当の名前・モデル・道具（`plugins/wakarium/agents/`） | SKILL.md の「Which model does what」 | 名前とモデルは `repo.test.mjs`。道具が足りるかは目で見る |
 | 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.ts`（機械で確かに見分けられる物だけ）、`design-format.md` | 字数の上限は `repo.test.mjs`、形の照らしは `tools.test.mjs`。言い回しの決まりは目で見る |
 | 画像の決まり | `pictures.md`、`design-format.md`、`check-design.ts` の `checkImages`、`gate.ts` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` | 道具が止まることは `tools.test.mjs` と `gate.test.mjs`。指摘の文は `timeline.ts` の `UNCREDITED` の1か所。`pictures.md` が合うか、`Photo.tsx` と `uncredited` が画面で効くかは目で見る |
-| 固有名詞の一覧（`audit.names`） | `check-design.ts` の `checkNames`、`gate.ts` の `checkImages`、`rules.ts` の `GENERIC_WORDS`、`print-design.ts`、`design-format.md`、`design-prompt.md`、`pictures.md` | 英字の名前の漏れと、画像も理由も無い名前は `tools.test.mjs` と `gate.test.mjs`。仮名と漢字の名前、出どころが引用した人の漏れは目で見る |
+| 固有名詞の一覧（`audit.names`） | `check-design.ts` の `checkNames`、`design.ts` の `unsettled`・`forgotten`、`gate.ts` の `checkImages`、`rules.ts` の `GENERIC_WORDS`、`print-design.ts`、`design-format.md`、`design-prompt.md`、`pictures.md` | 英字の名前の漏れ、画像も理由も無い名前、画像があるのに名前だけの場面は `tools.test.mjs` と `gate.test.mjs`。仮名と漢字の名前、出どころが引用した人の漏れは目で見る |
 | 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、`template/scripts/design.ts`、見本の `design.json` | `timeline.ts` と `design.ts` の型の食い違いは型の検査（`pnpm install` していないと飛ぶ）。`design-format.md` の形の例は目で見る |
 | README.md | README.ja.md | 見出しの段の並びとコードの枠は `repo.test.mjs`。本文と表の訳は目で見る |
 | 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す | 目で見る |

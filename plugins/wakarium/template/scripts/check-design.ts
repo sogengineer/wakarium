@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
-import { type Draft, type DraftImage, type DraftScene, unsettled } from "./design.ts";
+import { type Draft, type DraftImage, type DraftScene, forgotten, unsettled } from "./design.ts";
 import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
@@ -294,6 +294,7 @@ for (const path of designs) {
   for (const p of d.images ?? []) for (const [w] of (p.license ?? "").matchAll(/\b(?:NC|ND|SA)\b/g)) console.log(`  知らせ（外れに数えない） 画像「${p.id}」の条件に ${w} がある。この動画の使い方に合うか確かめ、合わなければ使わない`);
   for (const p of (d.images ?? []).filter((p) => PRIVATE.test(p.license ?? ""))) console.log(`  知らせ（外れに数えない） 画像「${p.id}」は、公開の許可が無い。自分用や内部向けなら、このままでよい。公開するなら替える`);
   if (d.audit) for (const name of unsettled(d.audit)) console.log(`  知らせ（外れに数えない） 「${name}」は、画像も、使わない理由も、まだ書いていない。手順6で探す`);
+  for (const gap of d.scenes ? forgotten(d) : []) console.log(`  知らせ（外れに数えない） ${gap}は、画像があるのに名前だけで出る。scene_ids に足すか、audit.names の skip に理由を書くまで、絵の前に止まる`);
   if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;

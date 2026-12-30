@@ -2,7 +2,7 @@
 
 A viewer recognizes a face, a building or a logo faster than a name in a box. So look for a picture for **every** proper name in the plan: people, places, buildings, works, products, tools, organizations. Tie each one to the scenes where the narration talks about it.
 
-`audit.names` lists the names. First read the script and the source once more and add what is missing, such as names written in kana or kanji, and people the source quotes. Then settle each name: put the `id` of its picture in `image`, or the reason for having none in `why`. The tools do not draw or render while a name has neither.
+`audit.names` lists the names. First read the script and the source once more and add what is missing, such as names written in kana or kanji, and people the source quotes. Then settle each name: put the `id` of its picture in `image`, or the reason for having none in `why`. The tools do not draw or render while a name has neither. They also stop when a scene names something that has a picture but does not use it: add the scene to the picture's `scene_ids`, or give the reason in `skip` of that name.
 
 | The name | What to do |
 |---|---|
