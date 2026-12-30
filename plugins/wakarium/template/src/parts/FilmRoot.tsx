@@ -3,9 +3,7 @@ import { Composition } from "remotion";
 import { Film } from "./Film";
 import { Probe } from "./Probe";
 import type { RoadmapPlan } from "./Roadmap";
-import { type Script, timeline, totalFrames, type Voice } from "./timeline";
-
-const FPS = 30;
+import { FPS, type Script, timeline, totalFrames, type Voice } from "./timeline";
 
 /** 動画ごとの figures.tsx が出す物 */
 export type Drawn = { figures: Record<number, FC>; roadmap?: RoadmapPlan };

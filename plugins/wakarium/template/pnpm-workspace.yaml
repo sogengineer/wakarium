@@ -1,0 +1,3 @@
+# esbuild は Remotion の束ね役が使う。npm と同じように、入れた後の確かめを走らせる
+allowBuilds:
+  esbuild: true

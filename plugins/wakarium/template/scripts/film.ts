@@ -1,19 +1,27 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { timeline } from "../src/parts/timeline.ts";
+import { FPS, timeline } from "../src/parts/timeline.ts";
+import type { Design, Manifest } from "./design.ts";
 
-export const FPS = 30;
-/** 計算より1コマか2コマ長いだけの場面で、声を作り直させない */
-export const SCENE_SEC = { least: 3, most: 8.1 };
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const stop = (why, code = 2) => {
+/** never を書いた型を付けないと、呼んだ側で型が絞られない */
+export const stop: (why: string, code?: number) => never = (why, code = 2) => {
   console.error(why);
   process.exit(code);
 };
 
-export const paths = (film) => {
+/**
+ * そのファイルを、node に直に渡して起こしたか。import.meta.main は無い版（23.9 など）があり、本体が黙って飛ぶ。
+ * symlink 越しに起こすと、渡した名と読み込んだ名が違うので、両方を解いて比べる。
+ */
+export const isMain = (file: string) => {
+  const started = process.argv[1];
+  return Boolean(started) && existsSync(started) && realpathSync(started) === realpathSync(file);
+};
+
+export const paths = (film: string) => {
   const src = join(root, "src/films", film);
   const voice = join(root, "public/voice", film);
   return {
@@ -33,23 +41,24 @@ export const paths = (film) => {
   };
 };
 
-export const readJson = (path) => {
+export const readJson = <T>(path: string): T => {
   if (!existsSync(path)) stop(`${path} が無い`);
   return JSON.parse(readFileSync(path, "utf8"));
 };
 
-export const filesIn = (dir) =>
+/** 点で始まるのは、Finder などが勝手に作るファイル。数えると、何も変えていないのに止まる */
+export const filesIn = (dir: string) =>
   existsSync(dir)
     ? readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((e) => e.isFile())
+        .filter((e) => e.isFile() && !e.name.startsWith("."))
         .map((e) => join(e.parentPath, e.name))
         .sort()
     : [];
 
-export const scenesOf = (film) => timeline(readJson(paths(film).design), readJson(paths(film).manifest), FPS);
+export const scenesOf = (film: string) => timeline(readJson<Design>(paths(film).design), readJson<Manifest>(paths(film).manifest), FPS);
 
 /** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
-export const writeEntry = (film) => {
+export const writeEntry = (film: string) => {
   const { entry, tsconfig } = paths(film);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(

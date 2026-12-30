@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.mjs";
+import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { checker, design, engine, node, picture, run, sample, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
@@ -133,7 +133,7 @@ test("見る人の欄が無い前の設計図は、知らせるだけで通す",
   assert.match(out, /知らせ.*meta\.audience/);
   const path = join(work, "old.json");
   writeFileSync(path, JSON.stringify(d));
-  for (const [tool, ...more] of [["print-design.mjs"], ["viewer-copy.mjs", join(work, "old-seen.json")]]) assert.equal((await run(tool, path, ...more)).code, 0, tool);
+  for (const [tool, ...more] of [["print-design.ts"], ["viewer-copy.ts", join(work, "old-seen.json")]]) assert.equal((await run(tool, path, ...more)).code, 0, tool);
 });
 
 test("欄のそろった画像は通り、表示の要らない物と、確かめる条件を見分ける", async () => {
@@ -144,14 +144,19 @@ test("欄のそろった画像は通り、表示の要らない物と、確か�
   assert.match(out, /知らせ.*「hall」の条件に ND/);
   const path = join(work, "pictured.json");
   writeFileSync(path, JSON.stringify(d));
-  assert.match((await run("print-design.mjs", path)).out, /画像 hall: 架空の図書館[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
+  assert.match((await run("print-design.ts", path)).out, /画像 hall: 架空の図書館[\s\S]*名前が出るのに使わない場面: 無し[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
+  const named = JSON.parse(readFileSync(path, "utf8"));
+  const other = named.scenes.find((s) => !named.images[0].scene_ids.includes(s.scene_id));
+  other.narration += "架空の図書館です。";
+  writeFileSync(path, JSON.stringify(named));
+  assert.match((await run("print-design.ts", path)).out, new RegExp(`名前が出るのに使わない場面: ${other.scene_id}\\n`));
 });
 
 test("推敲した原稿は、声の文だけを設計図に戻す", async () => {
   const [path, draft, polished] = ["polish.json", "draft.json", "polished.json"].map((f) => join(work, f));
   const before = design();
   writeFileSync(path, JSON.stringify(before));
-  assert.equal((await run("narration.mjs", "take", path, draft)).code, 0);
+  assert.equal((await run("narration.ts", "take", path, draft)).code, 0);
   const lines = JSON.parse(readFileSync(draft, "utf8"));
   assert.deepEqual(
     lines.map((l) => l.line_id),
@@ -159,7 +164,7 @@ test("推敲した原稿は、声の文だけを設計図に戻す", async () =>
   );
   const put = async (act, list) => {
     writeFileSync(polished, JSON.stringify(list));
-    return run("narration.mjs", act, path, draft, polished);
+    return run("narration.ts", act, path, draft, polished);
   };
   const text = "例えば朝にお願いし、夕方に借ります。";
   const next = [lines[0], { line_id: "s03-1", caption: text, speech: text, screen: ["混ぜない"], role: "title" }];
@@ -178,11 +183,11 @@ test("推敲した原稿は、声の文だけを設計図に戻す", async () =>
 test("推敲の間に設計図の文が変わっていれば、古い原稿で上書きしない", async () => {
   const [path, draft] = ["moved.json", "moved-draft.json"].map((f) => join(work, f));
   writeFileSync(path, JSON.stringify(design()));
-  await run("narration.mjs", "take", path, draft);
+  await run("narration.ts", "take", path, draft);
   const d = design();
   d.scenes[1].lines[0].caption = "取り置きは、本を先に押さえます。";
   writeFileSync(path, JSON.stringify(d));
-  const { code, out } = await run("narration.mjs", "put", path, draft, draft);
+  const { code, out } = await run("narration.ts", "put", path, draft, draft);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), d);
   assert.equal(code, 1, out);
   assert.match(out, /設計図の文が変わった: s02-1/);
@@ -191,7 +196,7 @@ test("推敲の間に設計図の文が変わっていれば、古い原稿で�
 test("原稿の書き出し先に設計図を渡しても、設計図を壊さない", async () => {
   const path = join(work, "same.json");
   writeFileSync(path, JSON.stringify(design()));
-  const { code } = await run("narration.mjs", "take", path, path);
+  const { code } = await run("narration.ts", "take", path, path);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), design());
   assert.equal(code, 2);
 });
@@ -247,7 +252,7 @@ test("前の版の数え方で測った声の速さは、黙って無視せず�
   d.meta.voice = { speaker: "7", chars_per_sec: 4 };
   const { code, out } = await check(d);
   assert.equal(code, 2, out);
-  assert.match(out, /voice\.mjs pace --design/);
+  assert.match(out, /voice\.ts pace --design/);
 });
 
 test("使わない言葉があれば落ちる", async () => {
@@ -258,14 +263,14 @@ test("使わない言葉があれば落ちる", async () => {
 
 test("見る人に渡す写しに、答えが残らない", async () => {
   const path = join(work, "seen.json");
-  assert.equal((await run("viewer-copy.mjs", join(sample, "design.json"), path)).code, 0);
+  assert.equal((await run("viewer-copy.ts", join(sample, "design.json"), path)).code, 0);
   const text = readFileSync(path, "utf8");
   for (const key of ["audit", "audience", "key_points", "role", "purpose", "point", "link", "message", "fact_ids"]) assert.ok(!text.includes(`"${key}"`), key);
   assert.ok(text.includes("caption"));
 });
 
 test("設計図を読みやすく出す", async () => {
-  const { code, out } = await run("print-design.mjs", join(sample, "design.json"), "full");
+  const { code, out } = await run("print-design.ts", join(sample, "design.json"), "full");
   assert.equal(code, 0);
   assert.match(out, /見る人: 図書館を使うが/);
   assert.match(out, /取り置き/);
@@ -273,7 +278,7 @@ test("設計図を読みやすく出す", async () => {
 
 test("エンジン無しで、拍の数に合う長さの無音を作る", async () => {
   const out = join(work, "silent");
-  assert.equal((await run("voice.mjs", "make", "--silent", "--design", join(sample, "design.json"), "--out", out)).code, 0);
+  assert.equal((await run("voice.ts", "make", "--silent", "--design", join(sample, "design.json"), "--out", out)).code, 0);
   const { lines } = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   const captions = design().scenes.flatMap((s) => s.lines);
   assert.equal(lines.length, captions.length);
@@ -285,40 +290,40 @@ test("エンジン無しで、拍の数に合う長さの無音を作る", async
 
 test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", () =>
   engine(async (url, asked) => {
-    assert.match((await run("voice.mjs", "list", "--url", url)).out, /7\t声A（ふつう）/);
+    assert.match((await run("voice.ts", "list", "--url", url)).out, /7\t声A（ふつう）/);
     const path = join(work, "voiced.json");
     writeFileSync(path, JSON.stringify(design()));
     const to = ["--url", url, "--design", path, "--out", join(work, "voice")];
-    const early = await run("voice.mjs", "make", ...to);
+    const early = await run("voice.ts", "make", ...to);
     assert.equal(early.code, 2);
     assert.match(early.out, /利用者が選んだ声が、設計図にまだ無い/);
-    const tried = await run("voice.mjs", "try", "--url", url, "--design", path, "--line", "s02-1", "--speaker", "7,8", "--speed", "1.1", "--out", join(work, "try"));
+    const tried = await run("voice.ts", "try", "--url", url, "--design", path, "--line", "s02-1", "--speaker", "7,8", "--speed", "1.1", "--out", join(work, "try"));
     assert.equal(tried.code, 0, tried.out);
     assert.ok(existsSync(join(work, "try/voice-8-x1.1.wav")));
-    assert.equal((await run("voice.mjs", "pace", "--url", url, "--design", path, "--picked", join(work, "try/voice-7-x1.1.wav"))).code, 0);
+    assert.equal((await run("voice.ts", "pace", "--url", url, "--design", path, "--picked", join(work, "try/voice-7-x1.1.wav"))).code, 0);
     const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
     assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1.1, "にせ 1.0"]);
     assert.ok(Math.abs(voice.beats_per_sec - 8.8) < 0.1);
     const count = () => asked.filter((a) => a === "POST /synthesis 7").length;
     const start = count();
-    assert.equal((await run("voice.mjs", "make", ...to)).code, 0);
+    assert.equal((await run("voice.ts", "make", ...to)).code, 0);
     assert.equal(count(), start + design().scenes.length);
-    assert.equal((await run("voice.mjs", "make", ...to, "--only", "s02-1")).code, 0);
+    assert.equal((await run("voice.ts", "make", ...to, "--only", "s02-1")).code, 0);
     assert.equal(count(), start + 1 + design().scenes.length);
-    assert.equal((await run("voice.mjs", "make", ...to, "--only", "s99-1")).code, 2);
+    assert.equal((await run("voice.ts", "make", ...to, "--only", "s99-1")).code, 2);
   }));
 
 test("エンジンが起きていなければ、そう言って止まる", async () => {
-  const { code, out } = await run("voice.mjs", "list", "--url", "http://127.0.0.1:9");
+  const { code, out } = await run("voice.ts", "list", "--url", "http://127.0.0.1:9");
   assert.equal(code, 2);
   assert.match(out, /声のエンジンにつながらない/);
 });
 
 test("新しいフォルダを作り、中身のあるフォルダには書かない", async () => {
   const to = join(work, "project");
-  assert.equal((await run("new-project.mjs", to)).code, 0);
+  assert.equal((await run("new-project.ts", to)).code, 0);
   assert.ok(existsSync(join(to, "src/films/sample/design.json")));
   assert.ok(existsSync(join(to, "public/voice/sample/manifest.json")));
   assert.ok(!existsSync(join(to, "node_modules")));
-  assert.equal((await run("new-project.mjs", to)).code, 1);
+  assert.equal((await run("new-project.ts", to)).code, 1);
 });

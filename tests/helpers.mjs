@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
 import { promisify } from "node:util";
-import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.mjs";
+import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { plugin } from "./plugin.mjs";
 
 export const tools = join(plugin, "tools");
-export const checker = join(plugin, "template/scripts/check-design.mjs");
+export const checker = join(plugin, "template/scripts/check-design.ts");
 export const sample = join(plugin, "template/src/films/sample");
 export const work = mkdtempSync(join(tmpdir(), "wakarium-test-"));
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -95,7 +95,7 @@ export const fakeRenderer = (project) => {
     ["bundler", "const { mkdtempSync, writeFileSync } = require('node:fs');exports.bundle = async ({ outDir }) => { const to = outDir ?? mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-')); writeFileSync(to + '/index.html', ''); return to; };"],
     [
       "renderer",
-      "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
     ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });

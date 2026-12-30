@@ -1,6 +1,7 @@
 import { type FC, useLayoutEffect, useRef } from "react";
 import { useCurrentFrame } from "remotion";
 import { crosses, type Edges, overlaps } from "./geometry";
+import { UNCREDITED } from "./timeline";
 
 type Box = { text: string; el: Element; l: number; t: number; r: number; b: number };
 
@@ -68,13 +69,12 @@ const struck = (boxes: Box[], x: number, y: number) => {
   return found;
 };
 
-/** gate.mjs は、この文で始まる指摘が残る間は書き出さない */
 const uncredited = () => {
   const shown = [...document.querySelectorAll("[data-credit]")]
     .filter((el) => seen(el) >= 0.9)
     .map((el) => el.textContent)
     .join("　");
-  return [...document.querySelectorAll<HTMLElement>("[data-photo]")].filter((el) => seen(el) >= 0.25 && !shown.includes(el.dataset.photo ?? "")).map((el) => `画像の出どころが出ていない「${el.dataset.photo}」`);
+  return [...document.querySelectorAll<HTMLElement>("[data-photo]")].filter((el) => seen(el) >= 0.25 && !shown.includes(el.dataset.photo ?? "")).map((el) => `${UNCREDITED}「${el.dataset.photo}」`);
 };
 
 export const Probe: FC = () => {
