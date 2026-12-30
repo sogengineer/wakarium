@@ -15,16 +15,16 @@ When the source is an article or a post and the user narrates it as its author (
 - If other people are in the icon, crop to the author's face.
 - It goes through the same approval as every other picture.
 
-## Published or private
+## Private by default
 
-What you may use depends on who will see the film. Take the answer from step 1.
+Wakarium films are made to understand something, so take it that the user watches the film alone or shows it to people close to them, such as family, friends or their own team. Treat it as published only when the user says so.
 
 | The film is | Pictures you may use |
 |---|---|
-| Published or shared (a public page, a pull request, a company, a client) | Only pictures whose terms allow it, as below. If nobody said, assume this |
-| Only for the user to watch | Also pictures without stated terms, such as a frame of a talk or a speaker page. Write `非公開に限る` in `license`, and the source in `credit` |
+| For the user or people close to them (the default) | Any picture that shows the subject well, also without stated terms, such as a frame of a talk or a speaker page. If its terms do not allow publishing, write `非公開に限る` in `license`, and the source in `credit` |
+| Published (a public page or repository, a video site, a client, an event) | Only pictures whose terms allow it, as below |
 
-The checker and `render.ts` list the `非公開に限る` pictures each time, so that they are replaced before the film is shared.
+The checker and `render.ts` list the `非公開に限る` pictures each time, so that they are replaced if the film is published later. They do not stop the work.
 
 ## Where to look
 

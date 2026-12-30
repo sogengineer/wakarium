@@ -582,7 +582,7 @@ test("書き出しは、名の似たほかの動画の MP4 を消さず、使っ
   }
 });
 
-test("公開しない動画だけで使える画像があれば、書き出した後に知らせる", async () => {
+test("公開の許可が無い画像があれば、書き出した後に知らせる", async () => {
   await engine(async (url) => {
     await finish(url);
     edit(at.design, (d) => (d.images = [picture({ license: "非公開に限る", credit: "見本の作者" })]));
@@ -594,7 +594,7 @@ test("公開しない動画だけで使える画像があれば、書き出し�
   });
   const { code, out } = await shoot({}, "render.ts", film);
   assert.equal(code, 0, out);
-  assert.match(out, /公開しない動画だけで使える画像がある: hall。/);
+  assert.match(out, /公開の許可が無い画像がある: hall。/);
 });
 
 test("入口は動画の名から作るので、写した元の声を指さない", async () => {

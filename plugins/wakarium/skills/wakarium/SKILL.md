@@ -82,7 +82,7 @@ Then settle the rest. Ask only what the conversation has not already answered, a
 | When the source is an article or a post: did the user write it, and does the narration speak as them ("I")? If so, may their icon from that page stand for "I"? | The film can show the real narrator instead of a plain figure. If someone else wrote it, narrate as a presenter and leave the icon out |
 | Which words: the product name as spoken, plain wording for hard terms, words to avoid | The voice and the screen must agree |
 
-Also ask whether the video will be published or is only for the user to watch, because that decides which pictures can be used (see pictures.md), and whether it is for a company, because Remotion is paid above a certain company size (see licenses.md).
+Take it that the film is for the user or people close to them, and do not ask. If the user says it will be published, write that in `brief.md`, because it limits which pictures can be used (see pictures.md). Ask whether the video is for a company, because Remotion is paid above a certain company size (see licenses.md).
 
 Make the project folder with `node <root>/tools/new-project.ts <new folder>`, where the user wants the work kept (outside any repository the video is about). From here on, paths start in that folder. Choose a film name (letters, digits, hyphens) and write `src/films/<name>/brief.md` in Japanese. If there are words to avoid, also write them one per line in `src/films/<name>/banned.txt`. If the project has a glossary, take the words it tells people not to use from there. The checker and the polisher both use this file.
 
@@ -93,7 +93,7 @@ Make the project folder with `node <root>/tools/new-project.ts <new folder>`, wh
 - 見た後にできるようになってほしいこと:
 - 長さ:
 - 語り手（筆者本人の「私」か、紹介役か。本人なら、アイコンを使うか）:
-- 公開するか（公開・共有する／自分で見るだけ）:
+- 見せる範囲（書かれていなければ、自分用か、身内・内部向け）:
 - 扱わないこと:
 - 全体の地図（流れなら3〜5つの点の名前、仕組みなら登場する物）:
 
@@ -237,7 +237,7 @@ Tell the user:
 
 - where the files are, and the length
 - **what was not checked.** No tool here can hear. Ask the user to play it once from start to end and listen for accents, odd pauses, volume, and whether the voice sounds natural. Add facts still unconfirmed and viewer remarks left in place
-- every picture used, with its source and license, and which ones must be replaced before the film is shared (`非公開に限る`), and every name shown as a card or drawing because no picture could be used
+- every picture used, with its source and license, and which ones must be replaced if the film is published (`非公開に限る`), and every name shown as a card or drawing because no picture could be used
 - the viewer you assumed, if the user did not confirm one, and whether the narration was polished without yomiyasu
 - the voice name and license, and whether Remotion needs a paid license
 
