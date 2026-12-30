@@ -36,6 +36,9 @@ const speak =
 const pictured = (more) => (d) => (d.images = [picture(more)]);
 
 const BROKEN = {
+  名前の一覧が無い: [(d) => delete d.audit.names, "audit.names（人・製品・場所などの名前の一覧）が無い"],
+  一覧に無い製品の名前: [speak("本の貸し出しは、Reactの画面で受け付けます。", "本の貸し出しは、リアクトの画面で受け付けます。"), "「React」が audit.names に無い"],
+  一覧の画像が無い: [(d) => (d.audit.names = [{ name: "React", image: "logo", why: null }]), "「React」の画像「logo」が images に無い"],
   画像の出どころが無い: [pictured({ page: "" }), "画像「hall」: page"],
   画像の作者が無い: [pictured({ author: "" }), "画像「hall」: author が無い"],
   画像のライセンスが無い: [pictured({ license: undefined }), "画像「hall」: license が無い"],
@@ -123,6 +126,7 @@ for (const [name, text, speech] of [
 ])
   test(`声の原稿で、要る形は落とさない: ${name}`, async () => {
     const d = whole();
+    d.audit.names = ["ISBN", "ISO"].map((n) => ({ name: n, image: null, why: "一般の番号の名前" }));
     speak(text, speech)(d);
     const { code, out } = await check(d);
     assert.equal(code, 0, out);
@@ -159,6 +163,22 @@ test("欄のそろった画像は通り、表示の要らない物と、確か�
   other.narration += "架空の図書館です。";
   writeFileSync(path, JSON.stringify(named));
   assert.match((await run("print-design.ts", path)).out, new RegExp(`名前が出るのに使わない場面: ${other.scene_id}\\n`));
+});
+
+test("名前は、一覧に書けば通り、画像も理由も無い物だけを知らせる", async () => {
+  const d = whole();
+  speak("AIとNode.jsとReactで、本の貸し出しを受けます。", "エーアイとノードとリアクトで、本の貸し出しを受けます。")(d);
+  d.audit.names = [
+    { name: "Node.js", image: null, why: "名前だけの登場" },
+    { name: "React", image: null, why: "" },
+  ];
+  const { code, out } = await check(d);
+  assert.equal(code, 0, out);
+  assert.match(out, /知らせ.*「React」は、画像も、使わない理由も/);
+  assert.doesNotMatch(out, /知らせ.*「Node\.js」/);
+  const path = join(work, "names.json");
+  writeFileSync(path, JSON.stringify(d));
+  assert.match((await run("print-design.ts", path)).out, /画像の無い名前[\s\S]*Node\.js: 名前だけの登場\n {2}React: まだ探していない/);
 });
 
 test("推敲した原稿は、声の文だけを設計図に戻す", async () => {

@@ -190,11 +190,11 @@ Show the user the title and the `print-design.ts` output before going on. Changi
 
 ### 6. Find pictures for proper names
 
-If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture you may use in this film. If the user narrates their own article, also look for their icon there. Read [pictures.md](references/pictures.md) first. Skip this step when neither applies.
+Look for a picture for every person, place, building, work, product, tool and organization the film names, and the official logo for products and tools. If the user narrates their own article, also look for their icon there. Read [pictures.md](references/pictures.md) first. Skip this step only when `audit.names` is empty and there is no icon.
 
-1. Pick the names and every scene that names them, find the newest usable pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
+1. Complete `audit.names` from the script and the source. Pick every scene that names each one, find the newest usable pictures, and fill in `images` in the plan. For each name, write the picture's `id` in `image`, or in `why` the reason it has none; the tools stop before drawing while a name has neither. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
 2. Run `node scripts/check-design.ts --fill src/films/<name>/design.json`.
-3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. First settle every scene it lists under 「名前が出るのに使わない場面」: use the picture there too, or say why not. With the list, name the people, places and products in the narration that have no picture, and why, so that the user can point to one you missed. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
+3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. First settle every scene it lists under 「名前が出るのに使わない場面」: use the picture there too, or say why not. With the list, show 「画像の無い名前」, which it prints too, so that the user can point to one you missed. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
 4. Only then download the files to `public/images/<name>/`. Do not send the user's name, project or address to the site.
 
 If the user says no or cannot answer, download nothing. If you found no usable picture, there is nothing to approve. In both cases use a card with the name or your own drawing instead, and say so when you hand over. Move a list the user did not approve from `images` to `src/films/<name>/pictures-not-used.json`.

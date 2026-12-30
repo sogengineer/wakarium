@@ -31,9 +31,13 @@ export type Audit = {
   questions: { question: string; answer: string; scene_ids: number[] }[];
   terms: { term: string; scene_id: number }[];
   conclusion?: { answer: string; scene_id: number };
+  /** image も why も空なら、まだ画像を探していない名前 */
+  names?: { name: string; image?: string | null; why?: string | null }[];
   missing_facts?: string[];
   conflicts?: string[];
 };
+export const unsettled = ({ names = [] }: Audit) => names.filter((n) => !n.image && !n.why?.trim()).map((n) => n.name);
+
 export type Design = {
   meta: Script["meta"] & { total_duration_sec: number; key_points: string[]; target_sec?: number[]; audience?: Audience; voice?: MetaVoice };
   images?: Image[];

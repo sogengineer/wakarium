@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
-import type { Draft, DraftImage, DraftScene } from "./design.ts";
-import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
+import { type Draft, type DraftImage, type DraftScene, unsettled } from "./design.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -219,6 +219,18 @@ const checkImages = (say: Say, { images = [], scenes }: Checked) => {
   }
 };
 
+const LATIN_NAME = /[A-Za-z][A-Za-z0-9]*(?:[.-][A-Za-z0-9]+)*/g;
+const latinNames = (text: string) => (text.match(LATIN_NAME) ?? []).filter((w) => w.length > 1 && /[A-Z]/.test(w) && !GENERIC_WORDS.includes(w));
+
+/** 仮名と漢字の名前は、機械では見分けられない。書き出すのは、設計する人の役目 */
+const checkNames = (say: Say, { audit, images = [], scenes }: Checked) => {
+  if (!Array.isArray(audit.names)) return say("audit.names（人・製品・場所などの名前の一覧）が無い。1つも無ければ空の並びにする");
+  const listed = new Set(audit.names.flatMap((n) => latinNames(n.name)));
+  const spoken = scenes.flatMap((s) => latinNames([s.narration, s.on_screen_text?.headline, s.on_screen_text?.subtext].join(" ")));
+  for (const w of new Set(spoken)) if (!listed.has(w)) say(`「${w}」が audit.names に無い。画像（製品なら公式のロゴ）を探すか、使わない理由を書く`);
+  for (const n of audit.names) if (n.image && !images.some((p) => p.id === n.image)) say(`「${n.name}」の画像「${n.image}」が images に無い`);
+};
+
 const checkAudience = (say: Say, { meta: { audience }, audit }: Checked) => {
   if (!audience) return;
   if (!audience.who || !Array.isArray(audience.knows) || !audience.after) say("meta.audience に who・knows（言葉の並び）・after のどれかが無い");
@@ -274,12 +286,14 @@ for (const path of designs) {
     }
     checkWhole((what) => out.push(`全体: ${what}`), d);
     checkImages((what) => out.push(`画像${what}`), d);
+    checkNames((what) => out.push(`名前: ${what}`), d);
     checkAudience((what) => out.push(`見る人: ${what}`), d);
   }
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
   for (const p of d.images ?? []) for (const [w] of (p.license ?? "").matchAll(/\b(?:NC|ND|SA)\b/g)) console.log(`  知らせ（外れに数えない） 画像「${p.id}」の条件に ${w} がある。この動画の使い方に合うか確かめ、合わなければ使わない`);
   for (const p of (d.images ?? []).filter((p) => PRIVATE.test(p.license ?? ""))) console.log(`  知らせ（外れに数えない） 画像「${p.id}」は、公開の許可が無い。自分用や内部向けなら、このままでよい。公開するなら替える`);
+  if (d.audit) for (const name of unsettled(d.audit)) console.log(`  知らせ（外れに数えない） 「${name}」は、画像も、使わない理由も、まだ書いていない。手順6で探す`);
   if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;

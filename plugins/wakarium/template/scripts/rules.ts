@@ -29,6 +29,8 @@ export const GUESS = 0.05;
 export const CREDIT_CHARS = 60;
 /** 公開の許可が無い画像。自分用か、身内・内部向けの動画で使い、公開するなら替える */
 export const PRIVATE = /^非公開に限る/;
+/** 物や人の名前ではない、どの動画にも出る英字。ここに無い英字の名前は、audit.names に書かせる */
+export const GENERIC_WORDS = ["AI", "API", "CLI", "CPU", "CSS", "GPU", "HTML", "HTTP", "HTTPS", "ID", "IT", "JSON", "OS", "PC", "PR", "SQL", "UI", "URL", "Web"];
 /** この桁から上の量は、声に出さない */
 export const LONG_NUMBER_DIGITS = 5;
 /** この桁以上（か小数）の数が、この数だけ並ぶと、耳で追えない */

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
-import type { Design, Made, Manifest, MetaVoice, Progress, SpokenVoice } from "./design.ts";
+import { type Design, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
@@ -12,7 +12,7 @@ export const sha = (...parts: (string | Buffer)[]) => {
   return h.digest("hex");
 };
 /** 付属の見本の中身。見本を変えたら、試験が言う値に替える */
-const SAMPLE = "333891180c7498dc5e31a38cfcc096089c2f3a43a28e1e72c2aaa8df3b727809";
+const SAMPLE = "67cec38b65d010684dfd4cd979ce13e9f14eeb410a18ead3951137c654ce3c52";
 export const contentOf = (film: string) => {
   const { design, figures } = paths(film);
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
@@ -55,6 +55,8 @@ const checkImages = (film: string) => {
   const { design, images: dir } = paths(film);
   const plan = readJson<Design>(design);
   const images = plan.images ?? [];
+  const open = unsettled(plan.audit);
+  if (open.length) return `画像も、使わない理由も無い名前がある: ${open.join("、")}\n次: pictures.md のとおりに探し、audit.names の image か why を埋める`;
   if (images.length) {
     const { images: said } = readProgress(film);
     if (!said) return "利用者が、まだ画像の一覧を了承していない";
