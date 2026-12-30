@@ -186,6 +186,8 @@ test("画像の形を文に書くだけなら止めず、描く形なら止め�
       assert.equal(await drawn(words), false, words);
     for (const code of [
       'import p from "./p.png";',
+      'import p from "./my photo.png";',
+      'const p = require("./my photo.png");',
       'export const T = () => React.createElement("img", { src: "/p.png" });',
       'export const T = () => React.createElement("img", { src: "data:image/png;base64,AA" });',
       `const p = \`/images/\${name}.JPG?v=1\`;`,
@@ -199,6 +201,16 @@ test("画像の形を文に書くだけなら止めず、描く形なら止め�
       `const p = \`\${staticFile(x)}\`;`,
     ])
       assert.equal(await drawn(code), true, code);
+  }));
+
+test("前の版の数え方の速さが残る設計図には、測り直しだけを案内する", () =>
+  engine(async (url) => {
+    await finish(url);
+    edit(at.design, (d) => (d.meta.voice = { ...d.meta.voice, beats_per_sec: undefined, chars_per_sec: 4 }));
+    const { code, out } = await step();
+    assert.equal(code, 1, out);
+    assert.match(out, /^次: voice\.mjs pace /m);
+    assert.equal(out.match(/^次: /gm).length, 1, out);
   }));
 
 test("撮った後に、描くための束を一時フォルダに残さない", async () => {

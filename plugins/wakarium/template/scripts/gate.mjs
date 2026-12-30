@@ -94,7 +94,7 @@ const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\
 const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
 /** タグだけを見ると、createElement などで描いた、了承の無い画像が通ってしまう */
 const IMAGE_PATH = /^["'`](?:data:image\/|\S*\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#]\S*)?["'`]$)/i;
-const LOADS = /\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!\s*["']?#)|["'`]url\((?!\s*["']?#)/;
+const LOADS = /(?:\bfrom|\bimport|\brequire\s*\()\s*["'][^"'\n]+\.(?:png|jpe?g|webp|gif|avif|svg)["']|\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!\s*["']?#)|["'`]url\((?!\s*["']?#)/;
 /** 画面に出す文や説明に「.png」や「<img>」と書くだけの動画を止めない。声の <Audio> の staticFile も通す */
 const drawsPicture = (text) => {
   if ([...text.matchAll(TEXT_OR_COMMENT)].some(([, quoted, template]) => IMAGE_PATH.test(quoted ?? template ?? ""))) return true;
@@ -235,8 +235,8 @@ const NEEDS = {
 export const missing = (film, what) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
   for (const s of STEPS.filter((x) => keys.includes(x.key))) {
-    const why = s.show(film);
-    if (why) return { ...s, why, next: s.next(film) };
+    const [why, told] = s.show(film)?.split("\n次: ") ?? [];
+    if (why) return { ...s, why, next: told ?? s.next(film) };
   }
   return null;
 };
