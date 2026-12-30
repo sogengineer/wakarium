@@ -6,6 +6,7 @@ import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop } from "./film.ts";
 import { inputsOf, pass, readProgress, shaOf, typecheck } from "./gate.ts";
+import { PRIVATE } from "./rules.ts";
 import { browserPath } from "./stage.ts";
 import { takeTitle } from "./title.ts";
 
@@ -62,6 +63,8 @@ run("ffmpeg", ["-v", "error", "-y", "-ss", String((scenes[0].length - 2) / FPS),
 
 for (const [what, ok] of checks) console.log(`${ok ? "○" : "×"} ${what}`);
 if (silent) console.log("声は無音のまま。渡す前に、本物の声で作り直す");
+const inside = (readJson<Design>(paths(film).design).images ?? []).filter((p) => PRIVATE.test(p.license));
+if (inside.length) console.log(`公開しない動画だけで使える画像がある: ${inside.map((p) => p.id).join("、")}。公開や共有の前に替え、書き出し直す`);
 console.log(`${(statSync(out).size / 1e6).toFixed(1)} MB → ${out}`);
 console.log(`最初の1枚 → ${poster}`);
 if (!checks.every(([, ok]) => ok)) process.exit(1);

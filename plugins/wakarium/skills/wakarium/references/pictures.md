@@ -15,24 +15,35 @@ When the source is an article or a post and the user narrates it as its author (
 - If other people are in the icon, crop to the author's face.
 - It goes through the same approval as every other picture.
 
+## Published or private
+
+What you may use depends on who will see the film. Take the answer from step 1.
+
+| The film is | Pictures you may use |
+|---|---|
+| Published or shared (a public page, a pull request, a company, a client) | Only pictures whose terms allow it, as below. If nobody said, assume this |
+| Only for the user to watch | Also pictures without stated terms, such as a frame of a talk or a speaker page. Write `非公開に限る` in `license`, and the source in `credit` |
+
+The checker and `render.ts` list the `非公開に限る` pictures each time, so that they are replaced before the film is shared.
+
 ## Where to look
 
-Use only sources that state the terms of use on the page of the picture itself:
+For a film that will be published, use sources that state the terms of use on the page of the picture itself:
 
 - Wikimedia Commons
 - Public collections of museums, libraries and government bodies
 - Press or brand material that the owner of the subject offers for this kind of use
 
-Do not use a picture just because a search engine shows it, or one whose terms you cannot find. Open the page. Check in its description that it shows the right subject, since another person, building or product may have the same name.
+A search engine showing a picture says nothing about its terms. Open the page. Check in its description that it shows the right subject, since another person, building or product may have the same name.
 
 Take the newest picture you can use, above all for people, whose looks change. Do not stop at the first hit: search two or more places, and compare the dates when the pictures were taken.
 
 - Write the year it was taken in `shows`, so that the user sees it in the list. If it is more than about five years old, also plan a label with the year on the screen, such as 「写真は2018年」.
-- For a living person who is still active, do not use a picture more than 10 years old. Use a card with the name instead. For someone who has died or retired, an older picture from their active years is fine.
-- If a newer picture exists but its terms do not allow this use, do not use it. Tell the user it exists, and why the older one is on the list.
+- For a living person who is still active, prefer a picture from the last 10 years. If there is only an older one, you may use it with the year on the screen. For someone who has died or retired, the age does not matter.
+- If a newer picture exists but its terms do not fit a published film, tell the user it exists, and why the older one is on the list.
 - Someone who uploads another person's talk or photo again cannot give a license for it. Trust the terms only when the uploader made the picture or holds the rights.
 
-While looking, read pages only. **Do not download any picture before the user approves the list.** Get the file size from the page or from the site's API.
+While looking, you may open pages and previews. **Do not put a picture into the film before the user approves the list.** If the user has told you to decide such things yourself, record those words as the approval, go on, and show the list when you hand over. Get the file size from the page or from the site's API.
 
 ## Fill in the list
 
@@ -45,7 +56,7 @@ Check that the terms fit this video:
 | NC | No commercial use. Do not use it in a video for a company, or one that earns money |
 | ND | No changes. `Photo` shows it whole, without cropping. If the license or the owner does not allow it inside a video, do not use it |
 | SA | Adaptations must carry the same license. Tell the user, and prefer another picture |
-| No terms found | Do not use it |
+| No terms found | Not for a published film. For a private one, write `非公開に限る` |
 
 ## People and logos
 
