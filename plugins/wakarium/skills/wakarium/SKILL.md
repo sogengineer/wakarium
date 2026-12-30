@@ -40,6 +40,21 @@ Needs Node.js 22.18 or later, pnpm (`corepack enable pnpm` installs it, or `npm 
 
 A project that has `scripts/step.mjs` was made by an earlier version. For the commands that run inside that project, read `.ts` as `.mjs` and pnpm as npm. The tools in `<root>/tools` are still `.ts`. Agents you start do not see this note, so write it in `{{NOTES}}` of build-prompt.md too.
 
+## Which model does what
+
+Most of the tokens go into drawing, then into planning. This plugin brings its own agents (Agent tool, `subagent_type`). Each has its model and effort set and carries only the tools it needs, so it starts with far less to read than `general-purpose`. If they are not in your list of agents, use `general-purpose` with the model in the table. If the user names a model, pass that as `model`.
+
+| Work | `subagent_type` | Model | Why |
+|---|---|---|---|
+| Scene plan (step 3) | `wakarium:planner` | the model of this session | The story decides whether the video works |
+| First-time viewer (step 4) | `wakarium:viewer` | `sonnet` | Reads one script and answers |
+| Polishing (step 5) | `wakarium:polisher` | `sonnet` | Works by written rules; you compare every pair |
+| Drawing (step 8) | `wakarium:drawer` | `sonnet` | The plan already fixes the layout and the motion of each scene |
+
+- Give an agent paths, not pasted contents, and one job. For a later fix, make it yourself when it touches a few lines. For a larger one, start a new agent with only the scene numbers and what is wrong: an old agent rereads its whole history at every step.
+- Look at the contact sheets that `shots.ts` makes (`sheet-1.jpg` and so on), and open a single frame only where a sheet leaves a doubt.
+- If the drawing agent's scenes still look wrong after one round of fixes, give those scenes to the model of this session.
+
 ## The gate
 
 The tools stop when an earlier step is missing, or when something changed after it was checked or approved. The message says what is missing and what to run. Do what it says; do not edit `progress.json`, the tools or the recorded hashes to get past it.
@@ -132,15 +147,15 @@ Write `src/films/<name>/facts.md`. The video may only say what is in this table,
 
 ### 3. Make the scene plan
 
-Give [design-prompt.md](references/design-prompt.md) to a fresh agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
+Give [design-prompt.md](references/design-prompt.md) to a new `wakarium:planner` agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview that opens with the conclusion and ends with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
 
-Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand. The checker lets the estimated total miss `meta.target_sec` by 5%, but the finished voice must fit it exactly, so aim a few seconds inside the range.
+Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand. Then read the narration alone, without the pictures and `link`: the answer to the title must come before the reasons, and each sentence must say how it follows from the one before. A script can be correct line by line and still sound as if it jumps. The checker lets the estimated total miss `meta.target_sec` by 5%, but the finished voice must fit it exactly, so aim a few seconds inside the range.
 
 **Done when** the checker reports 0 findings and the title meets all three conditions: it says what the video is about, someone in the chosen audience who is new to the topic understands it, and it makes them want to watch.
 
 ### 4. Test it on a first-time viewer
 
-Send [viewer-prompt.md](references/viewer-prompt.md) to a new agent that has not seen the brief or the facts: **the title alone first**, then, as a second message to the same agent, the script made by `node <root>/tools/viewer-copy.ts src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
+Send [viewer-prompt.md](references/viewer-prompt.md) to a new `wakarium:viewer` agent that has not seen the brief or the facts: **the title alone first**, then, as a second message to the same agent, the script made by `node <root>/tools/viewer-copy.ts src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
 
 Compare the answers with 「答えに必ず入る点」 and the pass table in that file. Return the failures to the writer, fix, and rerun the checker. Then decide whether to test again:
 
@@ -161,7 +176,7 @@ The plan was written to be correct. This step makes it easy to hear. Only the wo
 
 1. Write the narration out: `node <root>/tools/narration.ts take src/films/<name>/design.json <narration.json>`. Keep this file in the project folder.
 2. Look for `yomiyasu` or `yomiyasu:yomiyasu` in your list of skills. It is a separate public skill for polishing Japanese. If it is missing, go on without it, and tell the user that only the spoken-script rules were applied. You may mention that [its README](https://github.com/nanaism/yomiyasu) explains how to install it, but do not install it yourself.
-3. Fill in [polish-prompt.md](references/polish-prompt.md). Give the part under the line to a new subagent running Sonnet (Agent tool, `subagent_type: "general-purpose"`, `model: "sonnet"`). It writes `<polished.json>`. If you cannot start agents, follow the prompt yourself and say so. For narration in another language, put 「無し」 for the skill; only the ideas behind the spoken-script rules apply.
+3. Fill in [polish-prompt.md](references/polish-prompt.md). Give the part under the line to a new `wakarium:polisher` agent. It writes `<polished.json>`. If you cannot start agents, follow the prompt yourself and say so. For narration in another language, put 「無し」 for the skill; only the ideas behind the spoken-script rules apply.
 4. Compare before and after: `node <root>/tools/narration.ts compare src/films/<name>/design.json <narration.json> <polished.json>`. Read every pair yourself against `facts.md`, because the polisher has not seen the facts. Where a fact, number, name, negation, condition or the doer changed, put the old sentence back in `<polished.json>`.
 5. Put it back: `node <root>/tools/narration.ts put src/films/<name>/design.json <narration.json> <polished.json>`. It changes only `caption` and `speech`. Fix the `cues` it names, and any other `cues` that quote words no longer in the sentence. Add to the screen (`subtext` or `elements`) any detail the voice now leaves to the picture.
 6. Recompute the seconds: `node scripts/check-design.ts --fill src/films/<name>/design.json`. Fix what it reports.
@@ -203,6 +218,7 @@ The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeec
 |---|---|
 | A scene is too long | Cut words in that scene. If a meaning would be lost, split the scene |
 | A scene is too short | Add something from `facts.md` or the example, or join it with the next scene |
+| Any of these | Keep the connecting words at the head of a sentence (「だから」「でも」). They look spare on the page, but without them the talk jumps |
 | Only the whole film is too long or too short | Do the same in the `example` scenes, keeping each within 3 to 8 seconds |
 
 Reread each new sentence against `facts.md` and the rules in polish-prompt.md: a condition, a negation or who does it must not be lost. Rerun the checker with `--fill`. When `make` passes, record `done polish` once for all of them, listing the sentences before and after. After splitting or joining scenes, remake every line and show the plan to a viewer again (step 4).
@@ -216,9 +232,9 @@ If there is no engine yet, `make --silent` gives silent files of about the right
 Run `pnpm install` in the project. Remotion also needs its own browser. Ask the user before downloading it, then run `pnpm exec remotion browser ensure` in the project. If a headless Chrome shell is already on the computer, such as the one Playwright installs, set `FILM_BROWSER` to its path instead.
 
 1. **Draw the title card first** and show it to the user before drawing anything else. Run `node scripts/title.ts <name>`, send the image, and offer a second look if you have doubts. Record their words: `node scripts/step.ts <name> approve title <words.txt>`. A new look chosen after the render means rendering again.
-2. Give [build-prompt.md](references/build-prompt.md) to an agent, one per film.
-3. Run `node scripts/shots.ts <name> <folder>`. It takes five frames of each scene, including the change from the scene before and three while things move.
-4. The drawing agent looks at the frames and records `done frames`. Then open the frames of **every** scene yourself, next to the narration. The script finds overflow, overlapping text, and lines or shapes over words. It does not see an arrow pointing the wrong way, or a picture that says something other than the voice.
+2. Give [build-prompt.md](references/build-prompt.md) to a new `wakarium:drawer` agent, one per film.
+3. Run `node scripts/shots.ts <name> <folder>`. It takes five frames of each scene, including the change from the scene before and three while things move, and lays them out on contact sheets, one scene per row.
+4. The drawing agent looks at the frames and records `done frames`. Then look at **every** scene yourself on the contact sheets, next to the narration. The script finds overflow, overlapping text, and lines or shapes over words. It does not see an arrow pointing the wrong way, or a picture that says something other than the voice.
 5. If you had something fixed, take the frames again. Write what changed, and why any finding stays, to a file, then `node scripts/step.ts <name> done frames <words.txt>`.
 
 Any later change to the plan, the voice or the drawing makes steps 3 to 5 due again.

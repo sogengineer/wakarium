@@ -20,6 +20,8 @@ export const SUBTEXT_CHARS = 25;
 export const ELEMENTS = 6;
 export const KEY_POINTS = { min: 1, max: 3 };
 export const TERMS = 6;
+/** 声の頭につなぎの言葉が無い場面は、この数まで続けてよい。それより続くと、耳には話が飛んで聞こえる */
+export const UNLINKED_SCENES = 2;
 export const LONGEST_SEC = 220;
 /** 文からの見積もりは、本物の声と数％ずれる。声を作った後の長さは、gate.ts が余りなしで見る */
 export const GUESS = 0.05;

@@ -30,6 +30,7 @@ export type Audit = {
   title_options?: { title: string; chosen?: boolean; content: string; clear: string; draw: string }[];
   questions: { question: string; answer: string; scene_ids: number[] }[];
   terms: { term: string; scene_id: number }[];
+  conclusion?: { answer: string; scene_id: number };
   missing_facts?: string[];
   conflicts?: string[];
 };

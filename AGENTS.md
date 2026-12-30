@@ -18,6 +18,7 @@
 | 手順・了承・止める条件 | `scripts/gate.ts`、SKILL.md の「The gate」、`tests/gate.test.mjs` の壊した見本 | `gate.test.mjs` は道具が止まることを見る。SKILL.md の文は目で見る |
 | 見本（`src/films/sample/`） | `gate.ts` の `SAMPLE`（値は `pnpm test` が言う）、README の `docs/sample.gif` | `SAMPLE` は `gate.test.mjs`。`docs/sample.gif` は目で見る |
 | SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く | `gate.test.mjs` が SKILL.md・`design-prompt.md`・`build-prompt.md`・README の命令を、書いてあるとおりに流す。ほかのプロンプトの命令は目で見る |
+| 担当の名前・モデル・道具（`plugins/wakarium/agents/`） | SKILL.md の「Which model does what」 | 名前とモデルは `repo.test.mjs`。道具が足りるかは目で見る |
 | 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.ts`（機械で確かに見分けられる物だけ）、`design-format.md` | 字数の上限は `repo.test.mjs`、形の照らしは `tools.test.mjs`。言い回しの決まりは目で見る |
 | 画像の決まり | `pictures.md`、`design-format.md`、`check-design.ts` の `checkImages`、`gate.ts` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` | 道具が止まることは `tools.test.mjs` と `gate.test.mjs`。指摘の文は `timeline.ts` の `UNCREDITED` の1か所。`pictures.md` が合うか、`Photo.tsx` と `uncredited` が画面で効くかは目で見る |
 | 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、`template/scripts/design.ts`、見本の `design.json` | `timeline.ts` と `design.ts` の型の食い違いは型の検査（`pnpm install` していないと飛ぶ）。`design-format.md` の形の例は目で見る |

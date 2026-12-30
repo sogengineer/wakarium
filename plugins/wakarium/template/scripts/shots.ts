@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { FPS, UNCREDITED } from "../src/parts/timeline.ts";
 import { paths, scenesOf, stop } from "./film.ts";
 import { inputsOf, pass, readProgress, record, typecheck } from "./gate.ts";
@@ -52,8 +54,23 @@ const worker = async () => {
 await Promise.all([worker(), worker(), worker(), worker()]);
 await stage.close();
 
+/** 1枚ずつ開くと、見る側のトークンを何倍も使う。1場面を1段に、入れ替わりの外の4コマを左から並べる */
+const SHEET = { scenes: 5, w: 480, h: 270 };
+const looks = KINDS.map(([kind], i) => `${i + 1}-${kind}`).slice(1);
+const sheet = async (group: Shot[], n: number) => {
+  const files = group.flatMap((s) => looks.map((look) => join(out, `s${String(s.id).padStart(2, "0")}-${look}.jpeg`)));
+  const small = files.map((_, i) => `[${i}]scale=${SHEET.w}:${SHEET.h}[v${i}]`).join(";");
+  const place = files.map((_, i) => `${(i % looks.length) * SHEET.w}_${Math.floor(i / looks.length) * SHEET.h}`).join("|");
+  const path = join(out, `sheet-${n}.jpg`);
+  await promisify(execFile)("ffmpeg", ["-v", "error", "-y", ...files.flatMap((f) => ["-i", f]), "-filter_complex", `${small};${files.map((_, i) => `[v${i}]`).join("")}xstack=inputs=${files.length}:layout=${place}`, "-frames:v", "1", "-update", "1", path]);
+  return `  ${path}  上から場面 ${group.map((s) => s.id).join("・")}`;
+};
+const groups = Array.from({ length: Math.ceil(wanted.length / SHEET.scenes) }, (_, i) => wanted.slice(i * SHEET.scenes, (i + 1) * SHEET.scenes));
+const sheets = await Promise.all(groups.map((group, i) => sheet(group, i + 1))).catch((e: Error) => [`  並べた一覧は作れなかった。1枚ずつ見る: ${e.message.slice(0, 200)}`]);
+
 problems.sort();
 console.log(`${jobs.length}枚 → ${out}`);
+console.log(`並べた一覧（左から3割・5割・7割・最後）\n${sheets.join("\n")}`);
 console.log(`気になる所 ${problems.length}件`);
 for (const p of problems) console.log(`  ${p}`);
 if (pick === "all") {
