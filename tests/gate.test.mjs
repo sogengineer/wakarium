@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { engine, extra, fakeRenderer, node, run, sample, tools, whole, work } from "./helpers.mjs";
+import { engine, extra, fakeRenderer, node, picture, run, sample, tools, whole, work } from "./helpers.mjs";
 import { plugin, repo } from "./plugin.mjs";
 
 const project = join(work, "gate");
@@ -48,11 +48,13 @@ const pick = async (url, design, speaker = "7") => {
 const make = (url, ...more) => run("voice.mjs", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
 
 const finish = async (url) => {
+  rmSync(at.images, { recursive: true, force: true });
   mkdirSync(at.src, { recursive: true });
   cpSync(join(sample, "facts.md"), join(at.src, "facts.md"));
   writeFileSync(at.design, JSON.stringify(whole()));
   writeFileSync(at.figures, DRAWN);
   await step("done", "viewer", said("何の動画かを言えた"));
+  await step("done", "polish", said("無し"));
   assert.equal((await pick(url, at.design)).code, 0);
   await step("approve", "voice", said("7番がいい"));
   const made = await make(url);
@@ -65,13 +67,26 @@ const finish = async (url) => {
   fakeRender();
 };
 
+const reword = (d) => {
+  d.scenes[2].lines[0].caption = d.scenes[2].narration = "取り置きを頼んだ本は、ほかの人には貸し出しません。";
+};
+
 const BROKEN = {
   題の了承が無い: [/まだ題の1枚を見て選んでいない/, () => edit(at.progress, (p) => delete p.title)],
   了承の後に題の見た目が変わった: [/題の1枚の見た目が変わった/, () => fakeStill("絵2")],
   声の了承が無い: [/まだ声を選んでいない/, () => edit(at.progress, (p) => delete p.voice)],
   了承の後に声の速さが変わった: [/声か速さかエンジンが変わった/, () => edit(at.design, (d) => (d.meta.voice.speed = 1.15))],
   了承の後にエンジンが変わった: [/声か速さかエンジンが変わった/, () => edit(at.design, (d) => (d.meta.voice.engine = "にせ 2.0"))],
-  字幕だけ直して声が古い: [/いまの設計図の文と違う: s03-1/, () => edit(at.design, (d) => (d.scenes[2].lines[0].caption = d.scenes[2].narration = "取り置きを頼んだ本は、ほかの人には貸し出しません。"))],
+  推敲していない: [/まだ推敲していない/, () => edit(at.progress, (p) => delete p.polish)],
+  推敲の後に文が変わった: [/推敲の後に、声の文が変わった/, () => edit(at.design, reword)],
+  字幕だけ直して声が古い: [
+    /いまの設計図の文と違う: s03-1/,
+    () => {
+      edit(at.design, reword);
+      gate.record(film, "polish", { of: gate.narrationOf(JSON.parse(readFileSync(at.design, "utf8"))) });
+    },
+  ],
+  見せた後に見る人が変わった: [/見る人が変わった/, () => edit(at.design, (d) => (d.meta.audience.who = "図書館の職員"))],
   声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(join(at.voice, "s01-1.wav"), join(at.voice, "s02-1.wav"))],
   声が無音: [/無音のまま/, () => edit(at.manifest, (m) => (m.lines[1].voice = null))],
   "1文だけ違う声": [/選んだ声と違う文がある: s02-1/, () => edit(at.manifest, (m) => (m.lines[1].voice.speaker = "8"))],
@@ -101,6 +116,85 @@ test("手順がそろえば全部済み、1つ崩れれば、そこで止まっ�
       assert.equal(r.code, 2, name);
       assert.match(r.out, want, name);
     }
+  }));
+
+const withPicture = async (url) => {
+  await finish(url);
+  edit(at.design, (d) => (d.images = [picture()]));
+  await step("approve", "images", said("この1枚を使って"));
+  mkdirSync(at.images, { recursive: true });
+  writeFileSync(join(at.images, "hall.png"), "hall!");
+  fakeShots();
+  await step("done", "frames", said("無し"));
+  fakeRender();
+};
+
+const BAD_PICTURE = {
+  画像の了承が無い: [/まだ画像の一覧を了承していない/, () => edit(at.progress, (p) => delete p.images)],
+  了承の後に一覧が変わった: [/画像の一覧が変わった/, () => edit(at.design, (d) => (d.images[0].page = "https://example.org/other"))],
+  画像のファイルが無い: [/ファイルが無い: public\/images\/demo\/hall\.png/, () => rmSync(join(at.images, "hall.png"))],
+  了承した物と大きさが違う: [/大きさが、了承した一覧と違う/, () => writeFileSync(join(at.images, "hall.png"), "ほかの画像")],
+  一覧に無い画像がある: [/設計図に無い画像がある: public\/images\/demo\/other\.png/, () => writeFileSync(join(at.images, "other.png"), "x")],
+  作者の欄が空: [/author が無い/, () => edit(at.design, (d) => (d.images[0].author = ""))],
+  画像を直に描く: [/画像を直に描いている/, () => writeFileSync(at.figures, `${DRAWN}const src = staticFile("images/demo/hall.png");\n`)],
+  出どころがコマに出ていない: [/出どころが出ていないコマがある/, () => fakeShots(["s04-3-mid: 画像の出どころが出ていない「見本の作者」"])],
+  検査の後に画像が変わった: [/検査の後に/, () => writeFileSync(join(at.images, "hall.png"), "hill!")],
+};
+
+test("画像は、了承・ファイル・出どころの表示がそろうまで書き出さない", () =>
+  engine(async (url) => {
+    await withPicture(url);
+    const all = await step();
+    assert.equal(all.code, 0, all.out);
+    for (const [name, [want, spoil]] of Object.entries(BAD_PICTURE)) {
+      await withPicture(url);
+      spoil();
+      for (const [{ code, out }, stopped] of [
+        [await step(), 1],
+        [await render(), 2],
+      ]) {
+        assert.equal(code, stopped, name);
+        assert.match(out, want, name);
+      }
+    }
+    await finish(url);
+    assert.match((await step("approve", "images", said("いいね"))).out, /images が無い/);
+  }));
+
+test("共通の部品から直に描いた画像でも止まる。声の読み込みでは止めない", () =>
+  engine(async (url) => {
+    await finish(url);
+    const part = join(project, "src/parts/Portrait.tsx");
+    writeFileSync(part, 'import { Img as P, staticFile } from "remotion";\nexport const Portrait = () => <P src={staticFile("portrait")} />;\n');
+    try {
+      const { code, out } = await step();
+      assert.equal(code, 1, out);
+      assert.match(out, /画像を直に描いている: src\/parts\/Portrait\.tsx/);
+    } finally {
+      rmSync(part);
+    }
+  }));
+
+test("場面の切り替え中は、前の場面の画像の出どころも出す", async () => {
+  const { creditsAt } = await import(pathToFileURL(join(project, "src/parts/timeline.ts")));
+  const scene = (...credits) => ({ images: credits.map((credit) => ({ credit })) });
+  assert.deepEqual(creditsAt(scene(), scene("甲")), ["甲"]);
+  assert.deepEqual(creditsAt(scene("乙"), scene("甲")), ["乙", "甲"]);
+  assert.deepEqual(creditsAt(scene("甲"), scene("甲")), ["甲"]);
+  assert.deepEqual(creditsAt(scene(null)), []);
+});
+
+test("切り替え中のコマでも、出どころの欠けは指摘に残し、ほかは残さない", () =>
+  engine(async (url) => {
+    await finish(url);
+    const shoot = async (found) => {
+      extra.env = { ...fakeRenderer(project), FAKE_FOUND: found };
+      const { out } = await script("shots.mjs", film, join(work, "enter"), "4");
+      extra.env = process.env;
+      return out;
+    };
+    assert.match(await shoot("画像の出どころが出ていない「甲」"), /s04-1-enter: 画像の出どころが出ていない/);
+    assert.doesNotMatch(await shoot("文字が重なった"), /s04-1-enter/);
   }));
 
 test("自分の動画を sample と名付けても、了承は飛ばせない", () =>
@@ -269,10 +363,24 @@ const fillIn = (command, map) =>
 
 test("SKILL.md とプロンプトの命令は、書いてあるとおりに流せる", () =>
   engine(async (url) => {
-    await finish(url);
+    await withPicture(url);
     const tried = join(work, "tried");
     const words = said("無し");
-    const map = { "<root>": plugin, "{{TOOLS}}": tools, "<new folder>": join(work, "documented"), "<name>": film, "{{FILM}}": film, "{{SHOTS}}": join(work, "shots"), "<folder>": tried, "<ids>": "7,8", "<picked.wav>": join(tried, "voice-7-x1.wav"), "<words.txt>": words, "<viewer.json>": join(work, "viewer.json") };
+    const map = {
+      "<root>": plugin,
+      "{{TOOLS}}": tools,
+      "<new folder>": join(work, "documented"),
+      "<name>": film,
+      "{{FILM}}": film,
+      "{{SHOTS}}": join(work, "shots"),
+      "<folder>": tried,
+      "<ids>": "7,8",
+      "<picked.wav>": join(tried, "voice-7-x1.wav"),
+      "<words.txt>": words,
+      "<viewer.json>": join(work, "viewer.json"),
+      "<narration.json>": join(work, "narration.json"),
+      "<polished.json>": join(work, "narration.json"),
+    };
     extra.cwd = project;
     extra.env = { ...fakeRenderer(project), FAKE_SEC: secondsOf(film), TTS_URL: url };
     const skill = join(plugin, "skills/wakarium");

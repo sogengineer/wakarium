@@ -1,5 +1,8 @@
+export type Picture = { id: string; shows: string; file: string; license: string; credit: string | null; scene_ids: number[] };
+
 export type Script = {
   meta: { title: string };
+  images?: Picture[];
   scenes: {
     scene_id: number;
     role: string;
@@ -21,6 +24,13 @@ export type TimedScene = {
   lines: TimedLine[];
   headline: string;
   subtext: string | null;
+  images: Picture[];
+};
+
+/** 1場面の出どころは1行。前の場面と同じなら、1行だけ */
+export const creditsAt = (scene: TimedScene, before?: TimedScene) => {
+  const lines = [scene, before].map((s) => (s?.images ?? []).flatMap((p) => p.credit ?? []).join("　"));
+  return [...new Set(lines)].filter(Boolean);
 };
 
 export const LEAD_SEC = 0.3;
@@ -48,6 +58,7 @@ export const timeline = (script: Script, voice: Voice, fps: number): TimedScene[
       lines,
       headline: s.on_screen_text.headline,
       subtext: s.on_screen_text.subtext,
+      images: (script.images ?? []).filter((p) => p.scene_ids.includes(s.scene_id)),
     };
     from += scene.length;
     return scene;

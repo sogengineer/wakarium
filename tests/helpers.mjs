@@ -44,6 +44,9 @@ export const whole = () => {
   return d;
 };
 
+/** 試験のために作った、架空の画像の控え */
+export const picture = (more = {}) => ({ id: "hall", name: "架空の図書館", shows: "架空の図書館の入口", kind: "場所", file: "images/demo/hall.png", bytes: 5, page: "https://example.org/hall", author: "見本の作者", license: "CC BY 4.0", credit: "「入口」見本の作者 / CC BY 4.0", scene_ids: [4], ...more });
+
 /** 1秒に pace 字で話す、にせのエンジン */
 export const engine = async (use, { pace = 6, version = () => "1.0" } = {}) => {
   const asked = [];
@@ -88,7 +91,10 @@ export const fakeRenderer = (project) => {
   const lib = join(project, "node_modules");
   for (const [name, body] of [
     ["bundler", "exports.bundle = async () => 'site';"],
-    ["renderer", "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output }) => writeFileSync(output, 'still');"],
+    [
+      "renderer",
+      "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+    ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });
     writeFileSync(join(lib, "@remotion", name, "index.js"), body);

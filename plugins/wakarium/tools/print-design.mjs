@@ -8,6 +8,8 @@ if (!path) {
 }
 const d = JSON.parse(readFileSync(path, "utf8"));
 console.log(`# ${d.meta.title}（${d.meta.total_duration_sec}秒）`);
+const { audience } = d.meta;
+if (audience) console.log(`見る人: ${audience.who}\nもう知っている言葉: ${audience.knows.join("、") || "無し"}\n見た後にできること: ${audience.after}`);
 for (const p of d.meta.key_points) console.log(`要点: ${p}`);
 for (const s of d.scenes) {
   const t = s.on_screen_text;
@@ -22,6 +24,10 @@ for (const s of d.scenes) {
     for (const c of v.cues) console.log(`  ${c.line_id}: ${c.change}`);
   }
 }
+for (const p of d.images ?? [])
+  console.log(
+    `\n画像 ${p.id}: ${p.name}（${p.kind}）${p.public_role ? ` ${p.public_role}` : ""}\n  何の画像か: ${p.shows}\n  使う場面: ${p.scene_ids.join("・")}\n  出どころ: ${p.page ?? "自作"}\n  作者: ${p.author}\n  ライセンス: ${p.license}\n  画面に出す文: ${p.credit ?? "無し"}\n  取り込むファイル: ${p.file}（${(p.bytes / 1000).toFixed(0)} KB）`,
+  );
 if (mode !== "full") {
   for (const o of d.audit.title_options ?? []) console.log(`\n題の案${o.chosen ? "（選んだ）" : ""}: ${o.title}\n  内容: ${o.content}\n  分かる: ${o.clear}\n  見たい: ${o.draw}`);
   for (const q of d.audit.questions) console.log(`\n問い: ${q.question}\n  答え: ${q.answer}（場面 ${q.scene_ids.join("・")}）`);

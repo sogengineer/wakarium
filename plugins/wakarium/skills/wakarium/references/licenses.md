@@ -10,6 +10,8 @@ Checked against the primary sources on 2026-12-29. Terms change, so open the lin
 | Other engines with the same HTTP API (VOICEVOX and others) | Not checked here. Terms differ per engine and per character | Read the engine's and the character's terms | (not checked) |
 | macOS system voices (`say`) | Personal, non-commercial use only | Do not use them for a video made for work | [macOS Tahoe 26 license, 2.F](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) |
 | Hiragino Sans, bundled with macOS | You may use the fonts to display and print content while running macOS. Embedding a font in content depends on the restrictions of that font. **Whether pictures of the letters in a video count is not stated, and it was not confirmed** | If this matters, use Noto Sans JP instead (below) | [macOS Tahoe 26 license, 2.E](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) |
+| Pictures you add | Each picture has its own terms | Follow [pictures.md](pictures.md). The checker refuses a picture without a source, author, license or required credit | The page of each picture |
+| yomiyasu (optional, not included) | MIT. A separate skill by another author, checked on 2026-12-30 | Nothing. This skill only calls it when it is already installed | [LICENSE](https://github.com/nanaism/yomiyasu/blob/main/LICENSE) |
 | Noto Sans JP | SIL Open Font License 1.1. The license does not extend to documents made with the font | Install it, and put it first in `FONT` in `src/parts/theme.ts` | [OFL.txt](https://github.com/google/fonts/blob/main/ofl/notosansjp/OFL.txt) |
 
 This repository contains no voice, font, audio or Remotion code. `npm install` downloads Remotion under its own license.

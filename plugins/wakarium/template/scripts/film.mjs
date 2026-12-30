@@ -19,6 +19,7 @@ export const paths = (film) => {
   return {
     src,
     voice,
+    images: join(root, "public/images", film),
     design: join(src, "design.json"),
     figures: join(src, "figures.tsx"),
     entry: join(root, ".film", `${film}.tsx`),

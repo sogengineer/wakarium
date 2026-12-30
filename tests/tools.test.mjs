@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { checker, design, engine, node, run, sample, whole, work } from "./helpers.mjs";
+import { checker, design, engine, node, picture, run, sample, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
@@ -22,7 +22,42 @@ test("役のそろった設計図は通る", async () => {
   assert.equal(code, 0, out);
 });
 
+const speak =
+  (text, speech = text) =>
+  (d) => {
+    const s = d.scenes[1];
+    Object.assign(s.lines[0], { caption: text, speech });
+    s.narration = text;
+    s.duration_sec = Math.round(([...text].length / 6 + 0.7) * 10) / 10;
+    d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, x) => sum + x.duration_sec, 0) * 10) / 10;
+  };
+
+const pictured = (more) => (d) => (d.images = [picture(more)]);
+
 const BROKEN = {
+  画像の出どころが無い: [pictured({ page: "" }), "画像「hall」: page"],
+  画像の作者が無い: [pictured({ author: "" }), "画像「hall」: author が無い"],
+  画像のライセンスが無い: [pictured({ license: undefined }), "画像「hall」: license が無い"],
+  画像の条件が分からない: [pictured({ license: "不明" }), "条件が分からない画像は使わない"],
+  要る表示が無い: [pictured({ credit: null }), "credit（画面に出す出どころ）が無い"],
+  表示に作者が無い: [pictured({ credit: "CC BY 4.0" }), "credit に作者"],
+  表示にライセンスが無い: [pictured({ credit: "見本の作者" }), "credit にライセンス"],
+  私人かもしれない人物: [pictured({ kind: "人物" }), "public_role"],
+  画像を使う場面が無い: [pictured({ scene_ids: [99] }), "使う場面が無い"],
+  画像の場所がフォルダの外: [pictured({ file: "images/demo/../x.png" }), "file「images/demo/../x.png」"],
+  自作ではない画像: [pictured({ license: "自作ではない", credit: null }), "credit（画面に出す出どころ）が無い"],
+  表示が長すぎる: [pictured({ credit: `見本の作者 / CC BY 4.0 / ${"あ".repeat(50)}` }), "60字まで"],
+  声に括弧書き: [speak("取り置き（先に頼むこと）は、誰でも使えます。"), "s02-1 の声に括弧書きがある"],
+  "漢字の後の、言い換えの括弧": [speak("取り置きの期限（リミット）は、その日の閉館です。"), "s02-1 の声に括弧書きがある"],
+  "読みの文に、読み仮名の括弧": [speak("本棚の外（そと）に、取り置きの本を並べます。"), "s02-1 の声に括弧書きがある"],
+  声に箇条書きの記号: [speak("・取り置きを頼んだ本は、貸し出されません。"), "s02-1 の声に箇条書きの記号がある"],
+  声に番号の箇条書き: [speak("1. 取り置きを頼むと、本が棚から外れます。"), "s02-1 の声に箇条書きの記号がある"],
+  声にコード: [speak("状態は book_status に、書き込まれています。", "状態はブックステータスに、書き込まれています。"), "s02-1 の声にコードの断片がある"],
+  声に桁の多い数: [speak("この図書館には、12,480冊の本が置いてあります。"), "s02-1 の声に桁の多い数がある"],
+  声に比べる数の並び: [speak("待ち時間は順に、12.5秒、8.3秒、5.1秒です。"), "s02-1 の声に数が並んでいる"],
+  声に名前つきの数の並び: [speak("待つ時間は窓口12.5分、電話8.3分、画面5.1分です。"), "s02-1 の声に数が並んでいる"],
+  知っている言葉を新しい言葉にする: [(d) => (d.meta.audience.knows = ["取り置き"]), "「取り置き」は、見る人がもう知っている"],
+  見る人の欄が欠ける: [(d) => delete d.meta.audience.after, "meta.audience に who・knows"],
   題の場面が無い: [(d) => (d.scenes[0].role = "about"), "タイトルの1枚が0場面"],
   題が1行: [(d) => (d.scenes[0].title_lines = [d.meta.title]), "題が1行"],
   題が長い: [(d) => (d.meta.title = "あ".repeat(25)), "題が25字"],
@@ -64,6 +99,102 @@ for (const [name, [spoil, want]] of Object.entries(BROKEN)) {
   });
 }
 
+for (const [name, text, speech] of [
+  ["かぎかっこ", "棚の札に「取り置き」と書いて、本を分けておきます。"],
+  ["字幕の読み仮名", "本棚の外（そと）に、取り置きの本を並べます。", "本棚のそとに、取り置きの本を並べます。"],
+  ["英字の読み", "本の番号は ISBN（アイエスビーエヌ）で調べます。", "本の番号はアイエスビーエヌで調べます。"],
+  ["名前の中の点", "レオナルド・ダ・ヴィンチの本を、取り置きます。"],
+  ["年と日付", "取り置きは、2026年10月15日の夜まで続きます。"],
+  ["月の並び", "休みの日は、10月、11月、12月に1日ずつあります。"],
+  ["時刻の並び", "開く時刻は、10時30分、11時45分、12時15分の3回です。"],
+  ["斜線の日付", "期限は2026/10/15の夜までです。"],
+  ["点の日付", "期限は2026.10.15の夜までです。"],
+  ["規格の番号", "ISO 27001という規格を使います。", "アイエスオー27001という規格を使います。"],
+  ["規格の番号の後に漢字", "ISO 27001規格に合わせて、作ります。", "アイエスオー27001規格に合わせて、作ります。"],
+  ["通し番号", "この本は、第12480号として登録されました。"],
+  ["記号で終わる英字の読み", "C++（シープラスプラス）を使います。", "シープラスプラスを使います。"],
+  ["シャープで終わる英字の読み", "C#（シーシャープ）で作られました。", "シーシャープで作られました。"],
+  ["章の並び", "読むのは、第10章、第11章、第12章の3つです。"],
+  ["小数で始まる文", "1.5倍の本を、取り置けるようになりました。"],
+])
+  test(`声の原稿で、要る形は落とさない: ${name}`, async () => {
+    const d = whole();
+    speak(text, speech)(d);
+    const { code, out } = await check(d);
+    assert.equal(code, 0, out);
+  });
+
+test("見る人の欄が無い前の設計図は、知らせるだけで通す", async () => {
+  const d = whole();
+  delete d.meta.audience;
+  const { code, out } = await check(d);
+  assert.equal(code, 0, out);
+  assert.match(out, /知らせ.*meta\.audience/);
+  const path = join(work, "old.json");
+  writeFileSync(path, JSON.stringify(d));
+  for (const [tool, ...more] of [["print-design.mjs"], ["viewer-copy.mjs", join(work, "old-seen.json")]]) assert.equal((await run(tool, path, ...more)).code, 0, tool);
+});
+
+test("欄のそろった画像は通り、表示の要らない物と、確かめる条件を見分ける", async () => {
+  const d = whole();
+  d.images = [picture({ license: "CC BY-ND 4.0", credit: "見本の作者 / CC BY-ND 4.0" }), picture({ id: "own", file: "images/demo/own.png", license: "自作", page: undefined, credit: null }), picture({ id: "old", file: "images/demo/old.jpg", license: "Public Domain", credit: null })];
+  const { code, out } = await check(d);
+  assert.equal(code, 0, out);
+  assert.match(out, /知らせ.*「hall」の条件に ND/);
+  const path = join(work, "pictured.json");
+  writeFileSync(path, JSON.stringify(d));
+  assert.match((await run("print-design.mjs", path)).out, /画像 hall: 架空の図書館[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
+});
+
+test("推敲した原稿は、声の文だけを設計図に戻す", async () => {
+  const [path, draft, polished] = ["polish.json", "draft.json", "polished.json"].map((f) => join(work, f));
+  const before = design();
+  writeFileSync(path, JSON.stringify(before));
+  assert.equal((await run("narration.mjs", "take", path, draft)).code, 0);
+  const lines = JSON.parse(readFileSync(draft, "utf8"));
+  assert.deepEqual(
+    lines.map((l) => l.line_id),
+    ["s02-1", "s03-1"],
+  );
+  const put = async (act, list) => {
+    writeFileSync(polished, JSON.stringify(list));
+    return run("narration.mjs", act, path, draft, polished);
+  };
+  const text = "例えば朝にお願いし、夕方に借ります。";
+  const next = [lines[0], { line_id: "s03-1", caption: text, speech: text, screen: ["混ぜない"], role: "title" }];
+  const seen = await put("compare", next);
+  assert.match(seen.out, /前: 例えば朝に頼み.*\n {2}後: 例えば朝にお願いし/);
+  assert.match(seen.out, /「朝に頼み」が、文から消えた/);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), before);
+  assert.match((await put("compare", [lines[0], { ...next[1], speech: lines[1].speech }])).out, /字幕だけが変わり/);
+  for (const wrong of [[lines[0]], [lines[1], lines[0]], [lines[0], { ...lines[1], caption: " " }]]) assert.equal((await put("put", wrong)).code, 1);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), before);
+  assert.equal((await put("put", next)).code, 0);
+  Object.assign(before.scenes[2].lines[0], { caption: text, speech: text });
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), before);
+});
+
+test("推敲の間に設計図の文が変わっていれば、古い原稿で上書きしない", async () => {
+  const [path, draft] = ["moved.json", "moved-draft.json"].map((f) => join(work, f));
+  writeFileSync(path, JSON.stringify(design()));
+  await run("narration.mjs", "take", path, draft);
+  const d = design();
+  d.scenes[1].lines[0].caption = "取り置きは、本を先に押さえます。";
+  writeFileSync(path, JSON.stringify(d));
+  const { code, out } = await run("narration.mjs", "put", path, draft, draft);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), d);
+  assert.equal(code, 1, out);
+  assert.match(out, /設計図の文が変わった: s02-1/);
+});
+
+test("原稿の書き出し先に設計図を渡しても、設計図を壊さない", async () => {
+  const path = join(work, "same.json");
+  writeFileSync(path, JSON.stringify(design()));
+  const { code } = await run("narration.mjs", "take", path, path);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), design());
+  assert.equal(code, 2);
+});
+
 test("--fill は、秒・合計・narration を声の文から書き込む", async () => {
   const d = design();
   d.meta.total_duration_sec = 0;
@@ -95,13 +226,14 @@ test("見る人に渡す写しに、答えが残らない", async () => {
   const path = join(work, "seen.json");
   assert.equal((await run("viewer-copy.mjs", join(sample, "design.json"), path)).code, 0);
   const text = readFileSync(path, "utf8");
-  for (const key of ["audit", "key_points", "role", "purpose", "point", "link", "message", "fact_ids"]) assert.ok(!text.includes(`"${key}"`), key);
+  for (const key of ["audit", "audience", "key_points", "role", "purpose", "point", "link", "message", "fact_ids"]) assert.ok(!text.includes(`"${key}"`), key);
   assert.ok(text.includes("caption"));
 });
 
 test("設計図を読みやすく出す", async () => {
   const { code, out } = await run("print-design.mjs", join(sample, "design.json"), "full");
   assert.equal(code, 0);
+  assert.match(out, /見る人: 図書館を使うが/);
   assert.match(out, /取り置き/);
 });
 

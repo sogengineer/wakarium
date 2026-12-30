@@ -30,8 +30,27 @@ const GUESS = 0.05;
 /** 向きを言う「内側」などは、指す先がはっきりしている */
 const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そちら|あちら|向こう/g;
 const WHICH = /(?:これ|それ|あれ)(?!ぞれ|から|でも|まで|ら)/g;
+/** 字幕には、ひらがなの読み仮名と、英字の読みを添えてよい。声の文では二重に読まれるので、どちらも許さない */
+const RUBY = /[（(][ぁ-ゖー]+[)）]|(?<=[A-Za-z0-9][+#&!.*-]*)[（(][ァ-ヶー・]+[)）]/g;
+/** 耳で聞く文に、確かに要らない形だけ。「・」や数字は、文の中なら名前や年に使う */
+const SPOKEN = [
+  { name: "括弧書き", found: /[（([［【〔]/, fix: "独立した短い文にするか、画面に出す" },
+  { name: "箇条書きの記号", found: /^\s*(?:[・●■◆▪•※＊*①-⑳]|[-－–]\s|[\d０-９]+[.)．）](?![\d０-９]))/m, fix: "文にする" },
+  { name: "コードの断片", found: /`|=>|[=!<>]=|&&|\|\||[{}]|::|(?<![\w-])--[a-z]|[A-Za-z0-9]_[A-Za-z0-9]/, fix: "役目を言い、コードは画面に出す" },
+];
+const LONG_NUMBER = 5;
+/** 日付と、英字や「第」に続く番号（規格・型番）は、量でないので丸められない */
+const NAMED_NUMBER = /\d{4}([/.])\d{1,2}\1\d{1,2}(?!\d)|(?:[A-Za-z][\s-]?|第)\d[\d.,:-]*/g;
+const THOUSANDS = /^\d{1,3}(?:,\d{3})+/;
+/** 2桁以上か小数の数が、単位を付けて3つ以上並ぶ形。月や年代、章の並びは、聞いて分かる */
+const NUMBER_ROW = /(?:(?:\d{2,}(?:\.\d+)?|\d\.\d+)(?![年月日時代章節条巻号番])[^\d\s、・,./]{1,4}[、・]\s*[^\d、・,./]{0,6}){2,}(?:\d{2,}|\d\.\d)/;
 const LINKS = ["だから", "でも", "たとえば", "すると", "次に"];
 const EXAMPLE = "例";
+const KINDS = ["人物", "場所", "作品", "製品", "ロゴ", "その他"];
+/** 出どころを画面に出さなくてよいと、はっきり言える条件だけ */
+const FREE = /^(?:CC0|Public Domain|パブリックドメイン|自作)(?=$|[\s（(])/i;
+/** 画面の下の隅に、1行で入る長さ */
+const CREDIT = 60;
 const beside = (design, name) => {
   const path = join(dirname(design), name);
   return existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -88,6 +107,18 @@ const checkHeading = (say, isTitle, headline, subtext) => {
   if (len(subtext) > 25) say(`補足${len(subtext)}字（25字まで）「${subtext}」`);
 };
 
+const checkSpoken = (say, id, text) => {
+  for (const { name, found, fix } of SPOKEN) if (found.test(text)) say(`${id} の声に${name}がある。${fix}「${text}」`);
+};
+
+/** 読みの文では規格名の英字もかなになり、番号と量を見分けられないので、字幕だけを見る */
+const checkNumbers = (say, id, text) => {
+  const plain = text.normalize("NFKC").replace(NAMED_NUMBER, "番号");
+  const long = [...plain.matchAll(/\d[\d,.]*/g)].filter((m) => m[0].replace(/\D/g, "").length >= LONG_NUMBER && (THOUSANDS.test(m[0]) || /^(?![号番])[\p{sc=Han}ァ-ヶ%]/u.test(plain.slice(m.index + m[0].length))));
+  if (long.length) say(`${id} の声に桁の多い数がある。「約1万」のように丸め、細かい値は画面に出す「${long.join("・")}」`);
+  else if (NUMBER_ROW.test(plain)) say(`${id} の声に数が並んでいる。違いを1つ言い、数は画面に出す「${text}」`);
+};
+
 const checkLines = (say, s, ids) => {
   const lines = s.lines ?? [];
   const cues = s.visual_spec?.cues ?? [];
@@ -98,6 +129,8 @@ const checkLines = (say, s, ids) => {
     ids.add(l.line_id);
     if (len(l.caption) > 38) say(`字幕${len(l.caption)}字（38字まで）`);
     if (!l.speech) say(`${l.line_id} の speech が無い`);
+    for (const text of new Set([(l.caption ?? "").replace(RUBY, ""), l.speech ?? ""])) checkSpoken(say, l.line_id, text);
+    checkNumbers(say, l.line_id, l.caption ?? "");
     if (/[A-Za-z]/.test(l.speech ?? "")) say(`読みに英字が残る「${l.speech}」`);
     if (!cues.some((c) => c.line_id === l.line_id)) say(`${l.line_id} の cues が無い`);
   }
@@ -136,6 +169,40 @@ const checkScene = (say, s, before, ids, { pace, facts, banned }) => {
   if (place <= 2 && (s.fact_ids ?? []).includes(EXAMPLE)) say("具体例が、概要より前か途中に出ている");
   const shown = [text, headline, subtext, ...elements].join(" ");
   for (const w of banned) if (shown.includes(w)) say(`使わない言葉「${w}」`);
+};
+
+const checkImage = (say, p, ids) => {
+  const own = FREE.test(p.license ?? "") && p.license.startsWith("自作");
+  for (const key of ["id", "name", "shows", "file", "author", "license"]) if (typeof p[key] !== "string" || !p[key].trim()) say(`${key} が無い`);
+  if (!KINDS.includes(p.kind)) say(`kind「${p.kind}」（${KINDS.join("・")}）`);
+  if (p.kind === "人物" && !p.public_role) say("人物なのに public_role（どういう公の人か）が無い。私人の画像は使わない");
+  if (!/^images\/[\w-]+\/[\w-]+\.(?:png|jpe?g|webp)$/.test(p.file ?? "")) say(`file「${p.file}」（images/<動画の名前>/<英数字>.png・jpg・webp）`);
+  if (!(Number.isInteger(p.bytes) && p.bytes > 0)) say("bytes（ファイルの大きさ）が無い");
+  if (!own && !/^https?:\/\/\S+$/.test(p.page ?? "")) say("page（出どころのページ）が無い");
+  if (/不明|未確認|unknown/i.test(p.license ?? "")) say(`条件が分からない画像は使わない「${p.license}」`);
+  if (!p.credit && !FREE.test(p.license ?? "")) say("credit（画面に出す出どころ）が無い");
+  if (p.credit && !p.credit.includes(p.author)) say(`credit に作者「${p.author}」が無い`);
+  if (p.credit && /^CC/.test(p.license ?? "") && !p.credit.includes(p.license)) say(`credit にライセンス「${p.license}」が無い`);
+  if (!p.scene_ids?.length || p.scene_ids.some((id) => !ids.has(id))) say("scene_ids に、使う場面が無い");
+};
+
+const checkImages = (say, { images = [], scenes }) => {
+  const ids = new Set(scenes.map((s) => s.scene_id));
+  for (const p of images) checkImage((what) => say(`「${p.id}」: ${what}`), p, ids);
+  for (const key of ["id", "file"]) if (new Set(images.map((p) => p[key])).size !== images.length) say(`${key} が同じ画像がある`);
+  for (const id of ids) {
+    const line = images
+      .filter((p) => p.credit && p.scene_ids?.includes(id))
+      .map((p) => p.credit)
+      .join("　");
+    if (len(line) > CREDIT) say(`場面${id} の出どころが合わせて${len(line)}字（${CREDIT}字まで）`);
+  }
+};
+
+const checkAudience = (say, { meta: { audience }, audit }) => {
+  if (!audience) return;
+  if (!audience.who || !Array.isArray(audience.knows) || !audience.after) say("meta.audience に who・knows（言葉の並び）・after のどれかが無い");
+  else for (const t of audit.terms) if (audience.knows.includes(t.term)) say(`「${t.term}」は、見る人がもう知っている。説明を削り、audit.terms から外す`);
 };
 
 const checkWhole = (say, d) => {
@@ -181,9 +248,13 @@ for (const path of designs) {
     checkTitle((what) => out.push(`題: ${what}`), d);
     if (!opt.short) checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
     checkWhole((what) => out.push(`全体: ${what}`), d);
+    checkImages((what) => out.push(`画像${what}`), d);
+    checkAudience((what) => out.push(`見る人: ${what}`), d);
   }
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
+  for (const p of d.images ?? []) for (const [w] of (p.license ?? "").matchAll(/\b(?:NC|ND|SA)\b/g)) console.log(`  知らせ（外れに数えない） 画像「${p.id}」の条件に ${w} がある。この動画の使い方に合うか確かめ、合わなければ使わない`);
+  if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;
 }

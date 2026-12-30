@@ -2,6 +2,7 @@ import { Audio } from "@remotion/media";
 import type { FC } from "react";
 import { AbsoluteFill, Freeze, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { EASE, SceneClock, useScene } from "./motion";
+import { Credit } from "./Photo";
 import { Roadmap, type RoadmapPlan } from "./Roadmap";
 import { TitleCard } from "./TitleCard";
 import { BACK, C, FONT, SIZE } from "./theme";
@@ -126,6 +127,7 @@ export const Film: FC<{ scenes: TimedScene[]; figures: Record<number, FC>; voice
             ))}
           </SceneClock>
           {last?.titleLines && Last && <TitleLeaving scene={last} lines={last.titleLines} Picture={Last} />}
+          <Credit scene={scene} before={last} />
         </Sequence>
       );
     })}

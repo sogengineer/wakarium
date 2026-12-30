@@ -2,36 +2,52 @@
 
 Japanese: [README.ja.md](README.ja.md)
 
-A skill for Claude Code that makes narrated explainer videos in Japanese. You give it a topic. It writes a script from checked facts, tests the script on a first-time viewer (another AI agent), and draws the video with Remotion.
+A skill for Claude Code that makes narrated explainer videos in Japanese. You give it a topic. It writes a script from checked facts for the viewer you have in mind, tests it on a first-time viewer (another AI agent), polishes it for the ear, and draws the video with Remotion.
 
 ![The bundled sample: a title card, then an overview, then an example](docs/sample.gif)
 
 This is the bundled 10-second sample about a made-up library. A finished film has a voice and runs 50 to 220 seconds.
 
-The name joins *wakaru* (わかる, Japanese for "to understand") and *planetarium*: a place you leave understanding what you saw.
+The name joins two Japanese words: *wakari* (わかり, understanding) and *umu* (生む, to give rise to). Wakarium makes videos that give rise to understanding.
 
 ## It checks the script before it draws
 
 ```mermaid
-flowchart LR
-    Q["Ask<br/>who, what, why,<br/>how long"] --> F["Fact table<br/>the video may say<br/>only this"]
+flowchart TD
+    Q["Ask<br/>who watches, what they know,<br/>what for, how long"] --> F["Fact table<br/>the video may say<br/>only this"]
     F --> D["Scene plan<br/>title, overview,<br/>example, recap"]
     D --> C{"Script counts<br/>lengths, order,<br/>fact numbers"}
     C -- "findings" --> D
     C -- "none" --> V{"First-time viewer<br/>title only,<br/>then the script"}
-    V -- "could not<br/>answer" --> D
-    V -- "answered" --> S["Voice<br/>you choose by ear"]
+    V -- "could not answer, or<br/>needless explanation" --> D
+    V -- "answered" --> P["Polish the narration<br/>wording only,<br/>for the ear"]
+    P --> I["Pictures for names<br/>license checked,<br/>you approve the list"]
+    I --> S["Voice<br/>you choose by ear"]
     S --> B["Draw, and look at<br/>every scene"]
     B --> M["MP4 and<br/>thumbnail"]
     classDef check fill:#fff8c5,stroke:#9a6700,color:#3b2300
     classDef step fill:#ddf4ff,stroke:#0969da,color:#0a3069
     classDef out fill:#dafbe1,stroke:#1a7f37,color:#0f5323
     class C,V check
-    class Q,F,D,S,B step
+    class Q,F,D,P,I,S,B step
     class M out
 ```
 
 Drawing takes longest, so the skill looks for mistakes in the script first. The video may only state what is in the fact table, and each row of the table names its source.
+
+### It fits the viewer
+
+The skill first settles who watches, what they already know, and what they should be able to do afterwards. If you do not say, it proposes one viewer and asks. Words that viewer already knows are not explained, so a video for developers does not stop to say what a merge is. The first-time viewer plays that same person, and also reports explanations it did not need.
+
+### It polishes the narration for the ear
+
+Before any voice is made, a Sonnet subagent rewrites the narration as a script to be read aloud. It replaces stiff words and words that sound alike, turns brackets into short sentences, and leaves detailed numbers, code and tables to the screen. The main agent then compares every sentence before and after, and undoes any change of meaning. The plan checker also refuses brackets, bullet marks, code and long numbers in the narration.
+
+If the separate skill [yomiyasu](https://github.com/nanaism/yomiyasu) is installed, its rules for natural Japanese are applied first. Without it, this step still runs with the rules above.
+
+### It finds pictures for names, with their licenses
+
+When a person, place or product is easier to follow when seen, the skill looks for a picture whose license allows it. It shows you the list before downloading anything, and the film shows the credit on screen.
 
 ## The tools stop when a step is missing
 
@@ -41,6 +57,8 @@ One command shows where a film stands and what to run next:
 $ node scripts/step.mjs my-topic
 ○ 設計図
 ○ 初めて見る人の確かめ
+○ 原稿の推敲
+○ 画像
 × 声の了承（利用者）
 ...
 足りない物: 声の了承（利用者）: 了承の後に、声か速さかエンジンが変わった
@@ -49,6 +67,7 @@ $ node scripts/step.mjs my-topic
 The render stops with the same kind of message in these cases:
 
 - You have not chosen the title card or the voice, or they changed after you chose. A new version of the speech engine counts as a change.
+- A picture was not approved by you, or its source, author, license or required credit is missing.
 - The voice no longer matches the captions, or a scene or the film runs too long.
 - The script, the voice or the drawing changed after the frames were checked.
 
@@ -58,7 +77,7 @@ After a render, the tool also tells you when the MP4 is older than what it was m
 
 | Order | Part | Job |
 |---|---|---|
-| 1 | Title card | Says what the video is about in words a newcomer understands. Also the thumbnail |
+| 1 | Title card | Says what the video is about in words that viewer understands. Also the thumbnail |
 | 2 | What this is about | Who it is for, and what they will know at the end |
 | 3 | Overview | What the topic is, what it is for, and a map of the whole |
 | 4 | Example | One example followed across the map. The trouble comes first, then the answer |
