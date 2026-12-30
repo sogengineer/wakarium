@@ -28,7 +28,7 @@
 
 ## 変えた後
 
-`pnpm test` と `pnpm dlx @biomejs/biome@2.5.15 check .` を通す。型の検査は部品が無いと飛ばすので、先に `plugins/wakarium/template` で `pnpm install` する。道具（`template/scripts/`・`tools/`）は TypeScript で、ビルドせず Node の型を消す機能で動かす。相対 import は `.ts` まで書き、型だけなら `import type`、型を消すだけで動かない書き方（enum など）は使わない。土台を変えたら、見本の `shots.ts` と `render.ts` も流し、画像を目で見る。
+`pnpm test` と `pnpm dlx @biomejs/biome@2.5.15 check .` を通す。型の検査は部品が無いと飛ばすので、先に `plugins/wakarium/template` で `pnpm install` する。道具（`template/scripts/`・`tools/`）は TypeScript で、ビルドせず Node の型を消す機能で動かす。相対 import は `.ts` まで書き、型だけなら `import type`、型を消すだけで動かない書き方（enum など）は使わない（`scripts/tsconfig.json` が止める。絵の部品には掛けない）。土台を変えたら、見本の `shots.ts` と `render.ts` も流し、画像を目で見る。
 
 ## 入れない物
 

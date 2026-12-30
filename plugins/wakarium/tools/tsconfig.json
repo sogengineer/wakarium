@@ -1,1 +1,1 @@
-{ "extends": "../template/tsconfig.json", "compilerOptions": { "typeRoots": ["../template/node_modules/@types"], "types": ["node"] }, "include": ["*.ts"] }
+{ "extends": "../template/scripts/tsconfig.json", "compilerOptions": { "typeRoots": ["../template/node_modules/@types"], "types": ["node"] }, "include": ["*.ts"] }

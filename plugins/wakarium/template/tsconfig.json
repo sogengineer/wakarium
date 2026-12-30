@@ -6,13 +6,10 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "noUnusedLocals": true
   },
-  "include": ["src", "scripts"]
+  "include": ["src"]
 }

@@ -37,10 +37,11 @@ export const readJson = <T>(path: string): T => {
   return JSON.parse(readFileSync(path, "utf8"));
 };
 
+/** 点で始まるのは、Finder などが勝手に作るファイル。数えると、何も変えていないのに止まる */
 export const filesIn = (dir: string) =>
   existsSync(dir)
     ? readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((e) => e.isFile())
+        .filter((e) => e.isFile() && !e.name.startsWith("."))
         .map((e) => join(e.parentPath, e.name))
         .sort()
     : [];

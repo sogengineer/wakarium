@@ -81,7 +81,7 @@ test("土台と道具の型が正しい", { skip: uninstalled }, () => {
     symlinkSync(modules, join(template, "node_modules"));
     const voice = spawnSync(process.execPath, [join(plugin, "tools/voice.ts"), "make", "--silent", "--design", join(template, "src/films/sample/design.json"), "--out", join(template, "public/voice/sample")], { encoding: "utf8" });
     assert.equal(voice.status, 0, voice.stderr);
-    for (const project of [template, tools]) {
+    for (const project of [template, join(template, "scripts"), tools]) {
       const tsc = spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "-p", project], { encoding: "utf8" });
       assert.equal(tsc.status, 0, tsc.stdout);
     }

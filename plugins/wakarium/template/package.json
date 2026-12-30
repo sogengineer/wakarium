@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p scripts",
     "step": "node scripts/step.ts",
     "shots": "node scripts/shots.ts",
     "render": "node scripts/render.ts"

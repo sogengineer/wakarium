@@ -55,6 +55,7 @@ if (act) {
   if (!save) stop(USAGE);
   need(words, file ? `${file} が無いか、空` : "言葉を書いたファイルを渡していない");
   save();
+  console.log(`記録した: ${act} ${what}（下の一覧は、前の手順がそろうまで先へ進まない）\n`);
 }
 const { first, rows, sample } = list(film);
 console.log(rows.join("\n"));

@@ -118,6 +118,40 @@ test("手順がそろえば全部済み、1つ崩れれば、そこで止まっ�
     }
   }));
 
+test("絵が読む JSON・CSS・共通のコードを、検査の後に変えたら止まる", async () => {
+  await engine(finish);
+  const shared = join(project, "src/common");
+  mkdirSync(shared, { recursive: true });
+  const read = { "data.json": join(at.src, "data.json"), "look.css": join(at.src, "look.css"), "box.ts": join(shared, "box.ts") };
+  try {
+    writeFileSync(at.figures, 'import data from "./data.json";\nimport "./look.css";\nimport { box } from "../../common/box";\nexport const figures = { data, box };\n');
+    for (const path of Object.values(read)) writeFileSync(path, "{}");
+    for (const [name, path] of Object.entries(read)) {
+      const before = gate.inputsOf(film);
+      writeFileSync(path, '{ "x": 1 }');
+      assert.notEqual(gate.inputsOf(film), before, name);
+    }
+    const before = gate.inputsOf(film);
+    writeFileSync(join(at.src, "narration.json"), "[]");
+    assert.equal(gate.inputsOf(film), before, "絵が読まない JSON");
+  } finally {
+    for (const path of [shared, read["data.json"], read["look.css"], join(at.src, "narration.json")]) rmSync(path, { recursive: true });
+  }
+});
+
+test("Finder が作る .DS_Store では止まらない", () =>
+  engine(async (url) => {
+    await withPicture(url);
+    const made = [at.images, at.voice, at.src].map((dir) => join(dir, ".DS_Store"));
+    try {
+      for (const path of made) writeFileSync(path, "x");
+      const { code, out } = await step();
+      assert.equal(code, 0, out);
+    } finally {
+      for (const path of made) rmSync(path);
+    }
+  }));
+
 const withPicture = async (url) => {
   await finish(url);
   edit(at.design, (d) => (d.images = [picture()]));
@@ -435,7 +469,12 @@ test("型の検査は、ほかの動画の作りかけで止めず、自分の�
   writeFileSync(join(typed, "src/films/half/figures.tsx"), wrong);
   const fine = await check();
   assert.equal(fine.code, 0, fine.out);
-  writeFileSync(join(typed, "src/films/sample/figures.tsx"), wrong);
+  /** 道具だけに掛ける、型を消すための決まりで、絵の部品を止めない */
+  const drawn = join(typed, "src/films/sample/figures.tsx");
+  writeFileSync(drawn, readFileSync(drawn, "utf8").replace("import type { FC }", "import { FC }"));
+  const plain = await check();
+  assert.equal(plain.code, 0, plain.out);
+  writeFileSync(drawn, wrong);
   assert.equal((await check()).code, 2);
 });
 

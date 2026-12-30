@@ -38,7 +38,7 @@ The narration is Japanese, and so are the prompts and the tools' messages. Their
 
 Needs Node.js 22.18 or later, pnpm (`corepack enable pnpm` installs it, or `npm install -g pnpm` where Corepack is missing) and `ffmpeg`. Steps 1 to 6 need only Node.js, so do not install anything or start an engine before step 7.
 
-A project that has `scripts/step.mjs` was made by an earlier version. For the commands that run inside that project, read `.ts` as `.mjs` and pnpm as npm. The tools in `<root>/tools` are still `.ts`.
+A project that has `scripts/step.mjs` was made by an earlier version. For the commands that run inside that project, read `.ts` as `.mjs` and pnpm as npm. The tools in `<root>/tools` are still `.ts`. Agents you start do not see this note, so write it in `{{NOTES}}` of build-prompt.md too.
 
 ## The gate
 
@@ -46,15 +46,15 @@ The tools stop when an earlier step is missing, or when something changed after 
 
 Three records belong to the user: the title card, the voice and the list of pictures. Run `approve` only after the user has answered in this conversation, and copy their words exactly. If they have not answered, leave it unrecorded (see below). An approval you write yourself defeats the check, because nobody else will notice a title, voice or picture the user never chose.
 
-**If the user is away**, keep working as far as the tools allow, and never fill in an approval for them. List everything that waits for them in `src/films/<name>/pending.md`, with the files to look at or listen to, and tell them when they are back. If they choose differently, redo what depended on it.
+**If the user is away**, keep working as far as the tools allow, and never fill in an approval for them. List everything that waits for them in `src/films/<name>/pending.md`, with the files to look at or listen to, and tell them when they are back. If they choose differently, redo what depended on it. While they are away, a step is done when only their approval or their engine is missing from its **Done when**.
 
 | Waiting for the user | What to do meanwhile |
 |---|---|
-| Points the second viewer still missed (step 4) | Record `done viewer` with those points written in the file, and go on |
+| Points and remarks the last viewer left (step 4) | Record `done viewer` with all of them written in the file, and go on |
 | The script (step 5) | Save the `print-design.ts` output next to the plan as `script.txt`, and go on |
 | The list of pictures (step 6) | Download nothing. Take the pictures out of the plan for now and use a card or a diagram |
 | The voice (step 7) | Choose one for now and make the audio. Without an engine, use `make --silent` |
-| The browser download (step 8) | Do not download it. Draw every scene, run `pnpm run typecheck`, and leave the frames for later |
+| The browser download (step 8) | Do not download it. Draw every scene, then run `node scripts/title.ts <name>`. It checks the types before it stops for the missing browser. Leave the frames for later |
 | The title card (step 8) | Draw every scene, take the frames and record `done frames`. In `{{NOTES}}` of build-prompt.md, say that the agent goes on without the approval and does not render |
 | The render (step 10) | It stops until the title and the voice are approved. Do not render another way |
 
@@ -64,7 +64,7 @@ Take frames and render only with the project's scripts. A script of your own run
 
 ## Steps
 
-If the user asked only for a script, stop after step 6. Do not install anything, make audio or draw.
+If the user asked only for a script, stop after step 6. Do not install anything, make audio or draw. `step.ts` then still asks for the voice, which is expected. Hand over `script.txt` (the `print-design.ts` output) and the items of step 10 that apply to a script.
 
 ### 1. Ask
 
@@ -121,7 +121,7 @@ Write `src/films/<name>/facts.md`. The video may only say what is in this table,
 - Number rows with one capital letter and digits (`A1`, `B12`). The checker reads this column.
 - Take facts from primary sources: code, official documents, or what the user says about their own work. Open the source itself, because search summaries mix up conditions and models. Do not write from memory.
 - A claim that compares, measures or praises, such as 「10倍速い」, needs a source even when the user asks you to include it.
-- When two sources disagree, use neither. List both under the table and ask which is right.
+- When two sources disagree, leave out only the part they disagree on. List both versions under the table and ask which is right.
 - Fill 「なぜ」 only when the source gives the reason.
 - List what you could not confirm under the table, without a number, so that it cannot be used in the video. Ask the user about it. If they confirm it, give it a row with the user as the source.
 
@@ -131,20 +131,20 @@ Write `src/films/<name>/facts.md`. The video may only say what is in this table,
 
 Give [design-prompt.md](references/design-prompt.md) to a fresh agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
 
-Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand.
+Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand. The checker lets the estimated total miss `meta.target_sec` by 5%, but the finished voice must fit it exactly, so aim a few seconds inside the range.
 
 **Done when** the checker reports 0 findings and the title meets all three conditions: it says what the video is about, someone in the chosen audience who is new to the topic understands it, and it makes them want to watch.
 
 ### 4. Test it on a first-time viewer
 
-Send [viewer-prompt.md](references/viewer-prompt.md) to a new agent that has not seen the brief or the facts: **the title alone first**, then the script made by `node <root>/tools/viewer-copy.ts src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
+Send [viewer-prompt.md](references/viewer-prompt.md) to a new agent that has not seen the brief or the facts: **the title alone first**, then, as a second message to the same agent, the script made by `node <root>/tools/viewer-copy.ts src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
 
 Compare the answers with 「答えに必ず入る点」 and the pass table in that file. Return the failures to the writer, fix, and rerun the checker. Then decide whether to test again:
 
 - If the title, the line under it, `meta.audience`, or a scene's `role`, `point` or `message` changed, test again with another new agent.
 - If only the wording changed, do not test again. Count the remark as fixed.
 - If the sources do not answer a 【なぜ】, it cannot be fixed. Tell the user instead of inventing a reason.
-- Stop after the second viewer, and give the user the points still missed.
+- Stop after the second viewer. You may still fix wording, but do not change what a scene says. Give the user the points and remarks that remain.
 
 Write what the viewer could answer to a file, then `node scripts/step.ts <name> done viewer <words.txt>`.
 
@@ -215,8 +215,8 @@ Run `pnpm install` in the project. Remotion also needs its own browser. Ask the 
 1. **Draw the title card first** and show it to the user before drawing anything else. Run `node scripts/title.ts <name>`, send the image, and offer a second look if you have doubts. Record their words: `node scripts/step.ts <name> approve title <words.txt>`. A new look chosen after the render means rendering again.
 2. Give [build-prompt.md](references/build-prompt.md) to an agent, one per film.
 3. Run `node scripts/shots.ts <name> <folder>`. It takes five frames of each scene, including the change from the scene before and three while things move.
-4. Open the frames of **every** scene yourself, next to the narration. The script finds overflow, overlapping text, and lines or shapes over words. It does not see an arrow pointing the wrong way, or a picture that says something other than the voice.
-5. Write what you fixed, and why any finding stays, to a file, then `node scripts/step.ts <name> done frames <words.txt>`.
+4. The drawing agent looks at the frames and records `done frames`. Then open the frames of **every** scene yourself, next to the narration. The script finds overflow, overlapping text, and lines or shapes over words. It does not see an arrow pointing the wrong way, or a picture that says something other than the voice.
+5. If you had something fixed, take the frames again. Write what changed, and why any finding stays, to a file, then `node scripts/step.ts <name> done frames <words.txt>`.
 
 Any later change to the plan, the voice or the drawing makes steps 3 to 5 due again.
 

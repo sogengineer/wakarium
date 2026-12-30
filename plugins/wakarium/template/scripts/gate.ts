@@ -25,11 +25,21 @@ export const shaOf = (path: string) => (existsSync(path) ? sha(readFileSync(path
 export const readProgress = (film: string): Progress => (existsSync(paths(film).progress) ? readJson<Progress>(paths(film).progress) : {});
 export const record = <K extends keyof Progress>(film: string, key: K, value: Progress[K]) => writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: value }, null, 2)}\n`);
 
+const FILMS = join(root, "src/films");
+const inside = (dir: string, path: string) => !relative(dir, path).startsWith("..");
+/** この動画の絵を作るコード。ほかの動画のフォルダは除く */
+const codeOf = (film: string) => filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film).src, f) || !inside(FILMS, f)));
+/** コードが相対の場所で読み込む物を、[読む側, 読まれる側] で並べる */
+const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
+
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
 export const inputsOf = (film: string) => {
-  const { src, voice, images } = paths(film);
-  const used = [...filesIn(images), ...filesIn(src).filter((f) => /\.tsx?$|design\.json$/.test(f)), ...filesIn(join(root, "src/parts")), ...filesIn(voice)];
-  return sha(...used.flatMap((f) => [relative(root, f), readFileSync(f)]));
+  const { design, voice, images } = paths(film);
+  const code = codeOf(film);
+  /** 絵が位置や文を JSON から読むことがある。フォルダの JSON を全部数えると、記録や原稿を書くだけで古くなる */
+  const read = importsIn(code).flatMap(([, to]) => (existsSync(to) && statSync(to).isFile() ? [to] : []));
+  const used = new Set([...filesIn(images), ...code, ...read, design, ...filesIn(voice)].sort());
+  return sha(...[...used].flatMap((f) => [relative(root, f), readFileSync(f)]));
 };
 
 export const titleText = (design: Design) => JSON.stringify([design.scenes[0].title_lines, design.scenes[0].on_screen_text]);
@@ -104,15 +114,10 @@ const drawsPicture = (text: string) => {
 const checkImports = (film: string) => {
   const { src, figures } = paths(film);
   if (!existsSync(figures)) return `${figures} が無い`;
-  const films = join(root, "src/films");
-  const inside = (dir: string, path: string) => !relative(dir, path).startsWith("..");
-  const mine = filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(src, f) || !inside(films, f)));
+  const mine = codeOf(film);
   const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(readFileSync(f, "utf8")));
   if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
-  const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
-    .filter((f) => /\.tsx?$/.test(f))
-    .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]))
-    .filter(([, to]) => inside(films, to) && !inside(src, to));
+  const crossed = importsIn(mine).filter(([, to]) => inside(FILMS, to) && !inside(src, to));
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
