@@ -182,9 +182,13 @@ test("画像の形を文に書くだけなら止めず、描く形なら止め�
       writeFileSync(at.figures, `${DRAWN}${body}\n`);
       return /画像を直に描いている/.test((await step()).out);
     };
-    for (const words of ["export const T = () => <b>photo.png を開く</b>;", 'const label = "写真.jpg と <img> と url(x)";', "// staticFile() で .png を読まない", `const label = \`保存先は \${1}.png\`;`, 'const s = { mask: "url(#fade)" };']) assert.equal(await drawn(words), false, words);
+    for (const words of ["export const T = () => <b>photo.png を開く</b>;", 'const label = "写真.jpg と <img> と url(x)";', "// staticFile() で .png を読まない", `const label = \`保存先は \${1}.png\`;`, 'const s = { mask: "url(#fade)" };', 'const s = { mask: "url( #fade)" };', 'const label = "開くのは photo.png";'])
+      assert.equal(await drawn(words), false, words);
     for (const code of [
       'import p from "./p.png";',
+      'export const T = () => React.createElement("img", { src: "/p.png" });',
+      'export const T = () => React.createElement("img", { src: "data:image/png;base64,AA" });',
+      `const p = \`/images/\${name}.JPG?v=1\`;`,
       "export const T = () => <img src={p} />;",
       'const s = { backgroundImage: "url(p)" };',
       `const s = { background: \`url(\${staticFile(p)})\` };`,
@@ -291,6 +295,27 @@ test("声を選んだ後にエンジンの版が変われば、作る前に止�
     { version: () => version },
   );
 });
+
+for (const [name, pace, target, want] of [
+  ["場面が短い", 40, [0, 999], /場面2 は [\d.]+秒で短い（3〜8秒の外）: s02-1/],
+  ["合計だけが短い", 8, [90, 99], /動画の長さは [\d.]+秒で短い（頼まれた 90〜99秒の外）/],
+  ["合計だけが長い", 8, [10, 20], /動画の長さは [\d.]+秒で長い（頼まれた 10〜20秒の外）/],
+])
+  test(`声の長さが外れたとき、長いか短いかを言う: ${name}`, () =>
+    engine(
+      async (url) => {
+        const path = join(work, "length.json");
+        const d = whole();
+        d.meta.target_sec = target;
+        writeFileSync(path, JSON.stringify(d));
+        await pick(url, path);
+        const { code, out } = await run("voice.mjs", "make", "--url", url, "--design", path, "--out", join(work, "length"));
+        assert.equal(code, 1, out);
+        assert.match(out, want);
+        assert.match(out, /文の長さを直し（SKILL\.md の手順7）/);
+      },
+      { pace },
+    ));
 
 test("声が長すぎれば、作った直後に、絵を描く前に止まる", () =>
   engine(

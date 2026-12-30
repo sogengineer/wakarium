@@ -242,6 +242,14 @@ test("範囲を添えた「知っている言葉」でも、説明する新し�
   assert.match(out, /「取り置き」は、見る人がもう知っている/);
 });
 
+test("前の版の数え方で測った声の速さは、黙って無視せず、測り直しを言う", async () => {
+  const d = whole();
+  d.meta.voice = { speaker: "7", chars_per_sec: 4 };
+  const { code, out } = await check(d);
+  assert.equal(code, 2, out);
+  assert.match(out, /voice\.mjs pace --design/);
+});
+
 test("使わない言葉があれば落ちる", async () => {
   const { code, out } = await check(whole(), { banned: "取り置き\n" });
   assert.equal(code, 1);

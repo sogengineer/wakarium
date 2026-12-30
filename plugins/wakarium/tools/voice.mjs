@@ -144,7 +144,7 @@ const pace = async () => {
   }
   d.meta.voice = { ...voice, beats_per_sec: Number((said / sec).toFixed(2)) };
   writeFileSync(opt.design, `${JSON.stringify(d, null, 2)}\n`);
-  console.log(`1秒に ${d.meta.voice.beats_per_sec}拍（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文を短くしてから make`);
+  console.log(`1秒に ${d.meta.voice.beats_per_sec}拍（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文の長さを直してから make`);
 };
 
 const DOUBTFUL = /[外中間方上下生行何辛開止触角側額縁床市場]|(?<!真)空(?!気)|今日|明日|昨日|一日|人気|上手|下手|大人|最中|一時|十分|分別|目下|工夫|表[がをにはの]/g;
@@ -157,7 +157,7 @@ const readings = () => {
     if (marks.length) doubtful++;
     console.log(`${l.line_id} ${l.speech}\n  読み: ${made.get(l.line_id)?.kana ?? "（無し）"}${marks.length ? `\n  読みが分かれる字: ${marks.join("・")}` : ""}`);
   }
-  console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、make --only で作り直す`);
+  console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.mjs --fill の後に make --only で作り直す`);
 };
 
 const make = async () => {
@@ -200,11 +200,11 @@ const make = async () => {
     total += long;
     if (long >= 3 && long <= 8.1) continue;
     outside++;
-    console.log(`場面${s.scene_id} は ${long.toFixed(1)}秒（3〜8秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
+    console.log(`場面${s.scene_id} は ${long.toFixed(1)}秒で${long < 3 ? "短い" : "長い"}（3〜8秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
   }
   const [least, most] = meta.target_sec ?? [0, Number.POSITIVE_INFINITY];
-  console.log(`動画の長さは ${total.toFixed(1)}秒${total < least || total > most ? `（頼まれた ${least}〜${most}秒の外）` : ""}`);
-  if (outside || total < least || total > most) stop("絵を描く前に、文を短くするか直し、変えた文だけ make --only で作り直す", 1);
+  console.log(`動画の長さは ${total.toFixed(1)}秒${total < least || total > most ? `で${total < least ? "短い" : "長い"}（頼まれた ${least}〜${most}秒の外）` : ""}`);
+  if (outside || total < least || total > most) stop("次: 絵を描く前に、文の長さを直し（SKILL.md の手順7）、変えた文だけ make --only で作り直す", 1);
   if (!opt.silent) console.log("次: voice.mjs readings で、全部の読みを確かめる");
 };
 

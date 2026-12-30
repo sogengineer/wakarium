@@ -92,9 +92,12 @@ const checkVoice = (film) => {
 
 const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
 const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
-const LOADS = /(?:\bfrom|\bimport|\brequire\s*\()\s*["'][^"'\n]+\.(?:png|jpe?g|webp|gif|avif|svg)["']|\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!["']?#)|["'`]url\((?!["']?#)/;
+/** タグだけを見ると、createElement などで描いた、了承の無い画像が通ってしまう */
+const IMAGE_PATH = /^["'`](?:data:image\/|\S*\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#]\S*)?["'`]$)/i;
+const LOADS = /\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!\s*["']?#)|["'`]url\((?!\s*["']?#)/;
 /** 画面に出す文や説明に「.png」や「<img>」と書くだけの動画を止めない。声の <Audio> の staticFile も通す */
 const drawsPicture = (text) => {
+  if ([...text.matchAll(TEXT_OR_COMMENT)].some(([, quoted, template]) => IMAGE_PATH.test(quoted ?? template ?? ""))) return true;
   const code = text.replace(TEXT_OR_COMMENT, (_, quoted, template) => (quoted ? '""' : (template?.match(/\$\{[^}]*\}/g) ?? []).join(" ")));
   return DRAWS.test(code.replace(/<Audio\b[^>]*>/g, "")) || LOADS.test(text.replace(TEXT_OR_COMMENT, (_, quoted, template) => quoted ?? template ?? ""));
 };
@@ -155,7 +158,7 @@ const STEPS = [
     },
     next: (film) => `voice.mjs try の声を利用者に聞いてもらい、voice.mjs pace の後に ${CHECK} ${film} approve voice <利用者の言葉を書いたファイル>`,
   },
-  { key: "voice", name: "声", show: checkVoice, next: () => "文を短くするか直し、voice.mjs make（一部なら --only）で作り直す" },
+  { key: "voice", name: "声", show: checkVoice, next: () => "文の長さを直し（SKILL.md の手順7）、voice.mjs make（一部なら --only）で作り直す" },
   {
     key: "real-voice",
     name: "本物の声",
