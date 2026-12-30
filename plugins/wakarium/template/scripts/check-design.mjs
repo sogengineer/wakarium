@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { paceOf, secondsOf } from "./beats.mjs";
 
 const { values: opt, positionals: designs } = parseArgs({
   allowPositionals: true,
@@ -24,8 +25,7 @@ const ROLES = [
 const ORDER = ROLES.map((r) => r.role);
 const TITLE = { min: 14, max: 24, line: 14, lines: 2, options: 5 };
 const LONGEST_SEC = 220;
-const CHARS_PER_SEC = 6;
-/** 字数からの見積もりは、本物の声と数％ずれる。声を作った後の長さは、gate.mjs が余りなしで見る */
+/** 文からの見積もりは、本物の声と数％ずれる。声を作った後の長さは、gate.mjs が余りなしで見る */
 const GUESS = 0.05;
 /** 向きを言う「内側」などは、指す先がはっきりしている */
 const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そちら|あちら|向こう/g;
@@ -58,13 +58,10 @@ const beside = (design, name) => {
 const len = (s) => [...(s ?? "")].length;
 const round = (n) => Math.round(n * 10) / 10;
 
-const seconds = (lines, pace) => round(len(lines.map((l) => l.caption).join("")) / pace + 0.28 * (lines.length - 1) + 0.7);
-const paceOf = (d) => d.meta.voice?.chars_per_sec ?? CHARS_PER_SEC;
-
 const fill = (path, d) => {
   for (const s of d.scenes) {
     s.narration = s.lines.map((l) => l.caption).join("");
-    s.duration_sec = seconds(s.lines, paceOf(d));
+    s.duration_sec = secondsOf(s.lines, paceOf(d));
   }
   d.meta.total_duration_sec = round(d.scenes.reduce((sum, s) => sum + s.duration_sec, 0));
   writeFileSync(path, `${JSON.stringify(d, null, 2)}\n`);
@@ -150,7 +147,7 @@ const checkScene = (say, s, before, ids, { pace, facts, banned }) => {
   checkHeading(say, isTitle, headline, subtext);
   if (elements.length > 6) say(`部品が${elements.length}つ（6つまで）`);
 
-  const want = seconds(s.lines ?? [], pace);
+  const want = secondsOf(s.lines ?? [], pace);
   if (!(Math.abs(want - s.duration_sec) <= 0.11)) say(`秒が ${s.duration_sec}（式では ${want}）`);
   if (s.duration_sec < 3 || s.duration_sec > 8) say(`${s.duration_sec}秒（3〜8秒）`);
 
@@ -202,7 +199,8 @@ const checkImages = (say, { images = [], scenes }) => {
 const checkAudience = (say, { meta: { audience }, audit }) => {
   if (!audience) return;
   if (!audience.who || !Array.isArray(audience.knows) || !audience.after) say("meta.audience に who・knows（言葉の並び）・after のどれかが無い");
-  else for (const t of audit.terms) if (audience.knows.includes(t.term)) say(`「${t.term}」は、見る人がもう知っている。説明を削り、audit.terms から外す`);
+  const known = (Array.isArray(audience.knows) ? audience.knows : []).map((k) => k.replace(/[（(].*$/, "").trim());
+  for (const t of audit.terms) if (known.includes(t.term)) say(`「${t.term}」は、見る人がもう知っている。説明を削り、audit.terms から外す`);
 };
 
 const checkWhole = (say, d) => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -175,6 +175,71 @@ test("共通の部品から直に描いた画像でも止まる。声の読み�
     }
   }));
 
+test("画像の形を文に書くだけなら止めず、描く形なら止める", () =>
+  engine(async (url) => {
+    await finish(url);
+    const drawn = async (body) => {
+      writeFileSync(at.figures, `${DRAWN}${body}\n`);
+      return /画像を直に描いている/.test((await step()).out);
+    };
+    for (const words of ["export const T = () => <b>photo.png を開く</b>;", 'const label = "写真.jpg と <img> と url(x)";', "// staticFile() で .png を読まない", `const label = \`保存先は \${1}.png\`;`, 'const s = { mask: "url(#fade)" };', 'const s = { mask: "url( #fade)" };', 'const label = "開くのは photo.png";'])
+      assert.equal(await drawn(words), false, words);
+    for (const code of [
+      'import p from "./p.png";',
+      'import p from "./my photo.png";',
+      'const p = require("./my photo.png");',
+      'export const T = () => React.createElement("img", { src: "/p.png" });',
+      'export const T = () => React.createElement("img", { src: "data:image/png;base64,AA" });',
+      `const p = \`/images/\${name}.JPG?v=1\`;`,
+      "export const T = () => <img src={p} />;",
+      'const s = { backgroundImage: "url(p)" };',
+      `const s = { background: \`url(\${staticFile(p)})\` };`,
+      'import { Img as P } from "remotion";',
+      "export const T = () => <R.Img src={p} />;",
+      'const s = { background: "linear-gradient(red, blue), url(p)" };',
+      'const bg = "url(p)";',
+      `const p = \`\${staticFile(x)}\`;`,
+    ])
+      assert.equal(await drawn(code), true, code);
+  }));
+
+test("前の版の数え方の速さが残る設計図には、測り直しだけを案内する", () =>
+  engine(async (url) => {
+    await finish(url);
+    edit(at.design, (d) => (d.meta.voice = { ...d.meta.voice, beats_per_sec: undefined, chars_per_sec: 4 }));
+    const { code, out } = await step();
+    assert.equal(code, 1, out);
+    assert.match(out, /^次: voice\.mjs pace /m);
+    assert.equal(out.match(/^次: /gm).length, 1, out);
+  }));
+
+test("撮った後に、描くための束を一時フォルダに残さない", async () => {
+  const temp = join(work, "temp");
+  mkdirSync(temp);
+  extra.env = { ...fakeRenderer(project), TMPDIR: temp };
+  const { code, out } = await script("title.mjs", "sample");
+  extra.env = process.env;
+  assert.equal(code, 0, out);
+  assert.deepEqual(readdirSync(temp), []);
+});
+
+test("了承が無くても、コマを見る所までは進め、書き出しは止まる", () =>
+  engine(async (url) => {
+    await finish(url);
+    edit(at.progress, (p) => {
+      delete p.title;
+      delete p.voice;
+    });
+    extra.env = fakeRenderer(project);
+    const shot = await script("shots.mjs", film, join(work, "away"));
+    extra.env = process.env;
+    assert.equal(shot.code, 0, shot.out);
+    assert.equal((await step("done", "frames", said("見た"))).code, 0);
+    const { code, out } = await render();
+    assert.equal(code, 2);
+    assert.match(out, /まだ声を選んでいない/);
+  }));
+
 test("場面の切り替え中は、前の場面の画像の出どころも出す", async () => {
   const { creditsAt } = await import(pathToFileURL(join(project, "src/parts/timeline.ts")));
   const scene = (...credits) => ({ images: credits.map((credit) => ({ credit })) });
@@ -243,6 +308,27 @@ test("声を選んだ後にエンジンの版が変われば、作る前に止�
   );
 });
 
+for (const [name, pace, target, want] of [
+  ["場面が短い", 40, [0, 999], /場面2 は [\d.]+秒で短い（3〜8秒の外）: s02-1/],
+  ["合計だけが短い", 8, [90, 99], /動画の長さは [\d.]+秒で短い（頼まれた 90〜99秒の外）/],
+  ["合計だけが長い", 8, [10, 20], /動画の長さは [\d.]+秒で長い（頼まれた 10〜20秒の外）/],
+])
+  test(`声の長さが外れたとき、長いか短いかを言う: ${name}`, () =>
+    engine(
+      async (url) => {
+        const path = join(work, "length.json");
+        const d = whole();
+        d.meta.target_sec = target;
+        writeFileSync(path, JSON.stringify(d));
+        await pick(url, path);
+        const { code, out } = await run("voice.mjs", "make", "--url", url, "--design", path, "--out", join(work, "length"));
+        assert.equal(code, 1, out);
+        assert.match(out, want);
+        assert.match(out, /文の長さを直し（SKILL\.md の手順7）/);
+      },
+      { pace },
+    ));
+
 test("声が長すぎれば、作った直後に、絵を描く前に止まる", () =>
   engine(
     async (url) => {
@@ -253,7 +339,7 @@ test("声が長すぎれば、作った直後に、絵を描く前に止まる",
       assert.equal(code, 1, out);
       assert.match(out, /3〜8秒の外）: s02-1/);
     },
-    { pace: 3 },
+    { pace: 4 },
   ));
 
 test("読みが分かれる字のある文を知らせる", () =>

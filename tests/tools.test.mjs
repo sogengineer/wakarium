@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.mjs";
 import { checker, design, engine, node, picture, run, sample, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
@@ -28,7 +29,7 @@ const speak =
     const s = d.scenes[1];
     Object.assign(s.lines[0], { caption: text, speech });
     s.narration = text;
-    s.duration_sec = Math.round(([...text].length / 6 + 0.7) * 10) / 10;
+    s.duration_sec = secondsOf(s.lines, 8);
     d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, x) => sum + x.duration_sec, 0) * 10) / 10;
   };
 
@@ -65,7 +66,7 @@ const BROKEN = {
   添え書きが無い: [(d) => (d.scenes[0].on_screen_text.subtext = null), "添え書き（subtext）が無い"],
   題の案が少ない: [(d) => d.audit.title_options.pop(), "題の案が4つ"],
   何の動画かが無い: [(d) => (d.scenes[1].role = "overview"), "何の動画かが0場面"],
-  概要が短い: [(d) => (d.scenes[5].role = d.scenes[6].role = "example"), "概要が合わせて15秒"],
+  概要が短い: [(d) => (d.scenes[5].role = d.scenes[6].role = "example"), "概要が合わせて15.6秒"],
   概要で具体例を出す: [(d) => (d.scenes[3].fact_ids = ["例"]), "具体例が、概要より前か途中に出ている"],
   具体例から始まる: [(d) => (d.scenes[1].role = "example"), "順番が戻った"],
   まとめが無い: [(d) => (d.scenes[9].role = d.scenes[10].role = "example"), "まとめが0場面"],
@@ -86,7 +87,7 @@ const BROKEN = {
   頼まれた長さが無い: [(d) => delete d.meta.target_sec, "meta.target_sec"],
   頼まれた長さより長い: [(d) => (d.meta.target_sec = [40, 45]), "頼まれた長さは 40〜45秒"],
   だれのことか分からない: [(d) => (d.scenes[4].on_screen_text.headline = "作る側が見る"), "分からない「側」"],
-  声の速さで数えると長い: [(d) => (d.meta.voice = { chars_per_sec: 3 }), "式では 9.4"],
+  声の速さで数えると長い: [(d) => (d.meta.voice = { beats_per_sec: 4 }), "式では 9.6"],
   "audit が無い": [(d) => delete d.audit, "audit.terms が無い"],
 };
 for (const [name, [spoil, want]] of Object.entries(BROKEN)) {
@@ -106,14 +107,14 @@ for (const [name, text, speech] of [
   ["名前の中の点", "レオナルド・ダ・ヴィンチの本を、取り置きます。"],
   ["年と日付", "取り置きは、2026年10月15日の夜まで続きます。"],
   ["月の並び", "休みの日は、10月、11月、12月に1日ずつあります。"],
-  ["時刻の並び", "開く時刻は、10時30分、11時45分、12時15分の3回です。"],
+  ["時刻の並び", "開くのは、10時30分、11時45分、12時15分です。"],
   ["斜線の日付", "期限は2026/10/15の夜までです。"],
   ["点の日付", "期限は2026.10.15の夜までです。"],
   ["規格の番号", "ISO 27001という規格を使います。", "アイエスオー27001という規格を使います。"],
   ["規格の番号の後に漢字", "ISO 27001規格に合わせて、作ります。", "アイエスオー27001規格に合わせて、作ります。"],
   ["通し番号", "この本は、第12480号として登録されました。"],
-  ["記号で終わる英字の読み", "C++（シープラスプラス）を使います。", "シープラスプラスを使います。"],
-  ["シャープで終わる英字の読み", "C#（シーシャープ）で作られました。", "シーシャープで作られました。"],
+  ["記号で終わる英字の読み", "C++（シープラスプラス）を使って作ります。", "シープラスプラスを使って作ります。"],
+  ["シャープで終わる英字の読み", "C#（シーシャープ）を使って作られました。", "シーシャープを使って作られました。"],
   ["章の並び", "読むのは、第10章、第11章、第12章の3つです。"],
   ["小数で始まる文", "1.5倍の本を、取り置けるようになりました。"],
 ])
@@ -216,6 +217,39 @@ test("向きを言う「内側」は通し、「それ」は知らせるだけ�
   assert.match(out, /知らせ.*「それ」/);
 });
 
+/** 本物の声では 3〜8秒を超えたのに、字数の見積もりでは通った形の文 */
+for (const [name, lines] of [
+  ["英字の名前の読み", [["PRには、変えた訳と、条件ごとの動作確認が載ります。", "ピーアールには、変えた訳と、条件ごとの動作確認が載ります。"], ["試していないことも書きます。"]]],
+  ["読点と漢字が多い", [["受付の職員が、直す価値に点を付けます。"], ["点が低ければ、要求だけを、今回は見送る。"]]],
+])
+  test(`声にすると長すぎる場面を、作る前に見つける: ${name}`, async () => {
+    const d = whole();
+    const s = d.scenes[1];
+    s.lines = lines.map(([caption, speech = caption], i) => ({ line_id: `s02-${i + 1}`, caption, speech }));
+    s.visual_spec.cues = s.lines.map(({ line_id }) => ({ line_id, change: "動く" }));
+    const path = join(mkdtempSync(join(work, "long-")), "design.json");
+    writeFileSync(path, JSON.stringify(d));
+    cpSync(join(sample, "facts.md"), join(dirname(path), "facts.md"));
+    const { out } = await node(checker, "--fill", path);
+    assert.match(out, /場面2: [\d.]+秒（3〜8秒）/);
+  });
+
+test("範囲を添えた「知っている言葉」でも、説明する新しい言葉との重なりを見つける", async () => {
+  const d = whole();
+  d.meta.audience.knows = ["取り置き（窓口で頼む物だけ）"];
+  const { code, out } = await check(d);
+  assert.equal(code, 1, out);
+  assert.match(out, /「取り置き」は、見る人がもう知っている/);
+});
+
+test("前の版の数え方で測った声の速さは、黙って無視せず、測り直しを言う", async () => {
+  const d = whole();
+  d.meta.voice = { speaker: "7", chars_per_sec: 4 };
+  const { code, out } = await check(d);
+  assert.equal(code, 2, out);
+  assert.match(out, /voice\.mjs pace --design/);
+});
+
 test("使わない言葉があれば落ちる", async () => {
   const { code, out } = await check(whole(), { banned: "取り置き\n" });
   assert.equal(code, 1);
@@ -237,14 +271,14 @@ test("設計図を読みやすく出す", async () => {
   assert.match(out, /取り置き/);
 });
 
-test("エンジン無しで、字数に合う長さの無音を作る", async () => {
+test("エンジン無しで、拍の数に合う長さの無音を作る", async () => {
   const out = join(work, "silent");
   assert.equal((await run("voice.mjs", "make", "--silent", "--design", join(sample, "design.json"), "--out", out)).code, 0);
   const { lines } = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   const captions = design().scenes.flatMap((s) => s.lines);
   assert.equal(lines.length, captions.length);
   for (const [i, l] of lines.entries()) {
-    assert.ok(Math.abs(l.duration_sec - captions[i].caption.length / 6) < 0.01);
+    assert.ok(Math.abs(l.duration_sec - beats(captions[i].speech) / 8) < 0.01);
     assert.ok(existsSync(join(out, l.file)));
   }
 });
@@ -264,7 +298,7 @@ test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", ()
     assert.equal((await run("voice.mjs", "pace", "--url", url, "--design", path, "--picked", join(work, "try/voice-7-x1.1.wav"))).code, 0);
     const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
     assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1.1, "にせ 1.0"]);
-    assert.ok(Math.abs(voice.chars_per_sec - 6.6) < 0.1);
+    assert.ok(Math.abs(voice.beats_per_sec - 8.8) < 0.1);
     const count = () => asked.filter((a) => a === "POST /synthesis 7").length;
     const start = count();
     assert.equal((await run("voice.mjs", "make", ...to)).code, 0);

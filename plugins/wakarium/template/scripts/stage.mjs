@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { filesIn, paths, root, stop, writeEntry } from "./film.mjs";
 
@@ -14,7 +15,10 @@ export const openStage = async (film, inputProps) => {
   writeEntry(film);
   const { bundle } = await import("@remotion/bundler");
   const { openBrowser, renderStill, selectComposition } = await import("@remotion/renderer");
-  const serveUrl = await bundle({ entryPoint: paths(film).entry, publicDir: join(root, "public") });
+  /** 残すと、撮るたびに50MB以上が一時フォルダに溜まる */
+  const outDir = mkdtempSync(join(tmpdir(), "film-stage-"));
+  process.on("exit", () => rmSync(outDir, { recursive: true, force: true }));
+  const serveUrl = await bundle({ entryPoint: paths(film).entry, publicDir: join(root, "public"), outDir });
   const puppeteerInstance = await openBrowser("chrome", { browserExecutable });
   const shared = { serveUrl, inputProps, puppeteerInstance, browserExecutable };
   const composition = await selectComposition({ ...shared, id: "Film" });

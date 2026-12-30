@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { beats, paceOf } from "../template/scripts/beats.mjs";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
   node voice.mjs list
@@ -133,17 +134,17 @@ const pace = async () => {
   const d = readDesign();
   const longest = d.scenes
     .flatMap((s) => s.lines)
-    .sort((a, b) => b.caption.length - a.caption.length)
+    .sort((a, b) => beats(b.speech) - beats(a.speech))
     .slice(0, 4);
-  let chars = 0;
+  let said = 0;
   let sec = 0;
   for (const l of longest) {
-    chars += [...l.caption].length;
+    said += beats(l.speech);
     sec += wavSeconds((await say(l.speech, voice)).wav);
   }
-  d.meta.voice = { ...voice, chars_per_sec: Number((chars / sec).toFixed(2)) };
+  d.meta.voice = { ...voice, beats_per_sec: Number((said / sec).toFixed(2)) };
   writeFileSync(opt.design, `${JSON.stringify(d, null, 2)}\n`);
-  console.log(`1秒に ${d.meta.voice.chars_per_sec}字（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文を短くしてから make`);
+  console.log(`1秒に ${d.meta.voice.beats_per_sec}拍（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文の長さを直してから make`);
 };
 
 const DOUBTFUL = /[外中間方上下生行何辛開止触角側額縁床市場]|(?<!真)空(?!気)|今日|明日|昨日|一日|人気|上手|下手|大人|最中|一時|十分|分別|目下|工夫|表[がをにはの]/g;
@@ -156,12 +157,13 @@ const readings = () => {
     if (marks.length) doubtful++;
     console.log(`${l.line_id} ${l.speech}\n  読み: ${made.get(l.line_id)?.kana ?? "（無し）"}${marks.length ? `\n  読みが分かれる字: ${marks.join("・")}` : ""}`);
   }
-  console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、make --only で作り直す`);
+  console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.mjs --fill の後に make --only で作り直す`);
 };
 
 const make = async () => {
   if (!opt.design || !opt.out) stop(USAGE);
-  const { scenes, meta } = readDesign();
+  const plan = readDesign();
+  const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.mjs try で聞き比べてもらい、選ばれた WAV を voice.mjs pace --picked に渡す");
   const voice = opt.silent ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
   if (voice) await sameEngine(voice);
@@ -180,7 +182,7 @@ const make = async () => {
       const at = next++;
       if (made[at]) continue;
       const l = lines[at];
-      const { wav, kana } = opt.silent ? { wav: silence([...l.caption].length / (meta.voice?.chars_per_sec ?? 6)), kana: null } : await say(l.speech, voice);
+      const { wav, kana } = opt.silent ? { wav: silence(beats(l.speech) / paceOf(plan)), kana: null } : await say(l.speech, voice);
       const file = `${l.line_id}.wav`;
       writeFileSync(join(opt.out, file), wav);
       made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
@@ -198,11 +200,11 @@ const make = async () => {
     total += long;
     if (long >= 3 && long <= 8.1) continue;
     outside++;
-    console.log(`場面${s.scene_id} は ${long.toFixed(1)}秒（3〜8秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
+    console.log(`場面${s.scene_id} は ${long.toFixed(1)}秒で${long < 3 ? "短い" : "長い"}（3〜8秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
   }
   const [least, most] = meta.target_sec ?? [0, Number.POSITIVE_INFINITY];
-  console.log(`動画の長さは ${total.toFixed(1)}秒${total < least || total > most ? `（頼まれた ${least}〜${most}秒の外）` : ""}`);
-  if (outside || total < least || total > most) stop("絵を描く前に、文を短くするか直し、変えた文だけ make --only で作り直す", 1);
+  console.log(`動画の長さは ${total.toFixed(1)}秒${total < least || total > most ? `で${total < least ? "短い" : "長い"}（頼まれた ${least}〜${most}秒の外）` : ""}`);
+  if (outside || total < least || total > most) stop("次: 絵を描く前に、文の長さを直し（SKILL.md の手順7）、変えた文だけ make --only で作り直す", 1);
   if (!opt.silent) console.log("次: voice.mjs readings で、全部の読みを確かめる");
 };
 

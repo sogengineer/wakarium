@@ -18,6 +18,7 @@
 | SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く。`npm test` が、書いてあるとおりに流す |
 | 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.mjs`（機械で確かに見分けられる物だけ）、`design-format.md` |
 | 画像の決まり | `pictures.md`、`design-format.md`、`check-design.mjs` の `checkImages`、`gate.mjs` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` |
+| 秒の見積もり | `template/scripts/beats.mjs`（検査と `voice.mjs` が同じ物を読む）、`design-format.md` の `duration_sec`、見本の `design.json` |
 | 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、見本の `design.json` |
 | 版 | `plugin.json` と `marketplace.json` の両方 |
 | 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す |

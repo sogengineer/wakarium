@@ -10,7 +10,7 @@ export const sha = (...parts) => {
   return h.digest("hex");
 };
 /** 付属の見本の中身。見本を変えたら、試験が言う値に替える */
-const SAMPLE = "484b1c049297651bbb122438b11c69af14256f7f0d65e29ad2e14fd1f9b9b7b8";
+const SAMPLE = "333891180c7498dc5e31a38cfcc096089c2f3a43a28e1e72c2aaa8df3b727809";
 export const contentOf = (film) => {
   const { design, figures } = paths(film);
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
@@ -90,15 +90,25 @@ const checkVoice = (film) => {
   return null;
 };
 
+const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
+const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
+/** タグだけを見ると、createElement などで描いた、了承の無い画像が通ってしまう */
+const IMAGE_PATH = /^["'`](?:data:image\/|\S*\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#]\S*)?["'`]$)/i;
+const LOADS = /(?:\bfrom|\bimport|\brequire\s*\()\s*["'][^"'\n]+\.(?:png|jpe?g|webp|gif|avif|svg)["']|\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!\s*["']?#)|["'`]url\((?!\s*["']?#)/;
+/** 画面に出す文や説明に「.png」や「<img>」と書くだけの動画を止めない。声の <Audio> の staticFile も通す */
+const drawsPicture = (text) => {
+  if ([...text.matchAll(TEXT_OR_COMMENT)].some(([, quoted, template]) => IMAGE_PATH.test(quoted ?? template ?? ""))) return true;
+  const code = text.replace(TEXT_OR_COMMENT, (_, quoted, template) => (quoted ? '""' : (template?.match(/\$\{[^}]*\}/g) ?? []).join(" ")));
+  return DRAWS.test(code.replace(/<Audio\b[^>]*>/g, "")) || LOADS.test(text.replace(TEXT_OR_COMMENT, (_, quoted, template) => quoted ?? template ?? ""));
+};
+
 const checkImports = (film) => {
   const { src, figures } = paths(film);
   if (!existsSync(figures)) return `${figures} が無い`;
   const films = join(root, "src/films");
   const inside = (dir, path) => !relative(dir, path).startsWith("..");
   const mine = filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(src, f) || !inside(films, f)));
-  /** 声の <Audio> だけは、画像でないので staticFile を使ってよい */
-  const drawsPicture = (f) => /staticFile\(|\bImg\b|<(?:img|image)\b|data:image|\burl\(|\.(?:png|jpe?g|webp|gif|avif|svg)\b/.test(readFileSync(f, "utf8").replace(/<Audio\b[^>]*>/g, ""));
-  const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(f));
+  const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(readFileSync(f, "utf8")));
   if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
   const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
     .filter((f) => /\.tsx?$/.test(f))
@@ -148,7 +158,7 @@ const STEPS = [
     },
     next: (film) => `voice.mjs try の声を利用者に聞いてもらい、voice.mjs pace の後に ${CHECK} ${film} approve voice <利用者の言葉を書いたファイル>`,
   },
-  { key: "voice", name: "声", show: checkVoice, next: () => "文を短くするか直し、voice.mjs make（一部なら --only）で作り直す" },
+  { key: "voice", name: "声", show: checkVoice, next: () => "文の長さを直し（SKILL.md の手順7）、voice.mjs make（一部なら --only）で作り直す" },
   {
     key: "real-voice",
     name: "本物の声",
@@ -225,8 +235,8 @@ const NEEDS = {
 export const missing = (film, what) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
   for (const s of STEPS.filter((x) => keys.includes(x.key))) {
-    const why = s.show(film);
-    if (why) return { ...s, why, next: s.next(film) };
+    const [why, told] = s.show(film)?.split("\n次: ") ?? [];
+    if (why) return { ...s, why, next: told ?? s.next(film) };
   }
   return null;
 };
