@@ -25,6 +25,8 @@ export const LONGEST_SEC = 220;
 export const GUESS = 0.05;
 /** 画面の下の隅に、1行で入る長さ */
 export const CREDIT_CHARS = 60;
+/** 公開の許可が無い画像。自分用か、身内・内部向けの動画で使い、公開するなら替える */
+export const PRIVATE = /^非公開に限る/;
 /** この桁から上の量は、声に出さない */
 export const LONG_NUMBER_DIGITS = 5;
 /** この桁以上（か小数）の数が、この数だけ並ぶと、耳で追えない */

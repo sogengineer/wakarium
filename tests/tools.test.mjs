@@ -138,10 +138,16 @@ test("見る人の欄が無い前の設計図は、知らせるだけで通す",
 
 test("欄のそろった画像は通り、表示の要らない物と、確かめる条件を見分ける", async () => {
   const d = whole();
-  d.images = [picture({ license: "CC BY-ND 4.0", credit: "見本の作者 / CC BY-ND 4.0" }), picture({ id: "own", file: "images/demo/own.png", license: "自作", page: undefined, credit: null }), picture({ id: "old", file: "images/demo/old.jpg", license: "Public Domain", credit: null })];
+  d.images = [
+    picture({ license: "CC BY-ND 4.0", credit: "見本の作者 / CC BY-ND 4.0" }),
+    picture({ id: "own", file: "images/demo/own.png", license: "自作", page: undefined, credit: null }),
+    picture({ id: "old", file: "images/demo/old.jpg", license: "Public Domain", credit: null }),
+    picture({ id: "talk", file: "images/demo/talk.jpg", license: "非公開に限る", credit: "見本の作者" }),
+  ];
   const { code, out } = await check(d);
   assert.equal(code, 0, out);
   assert.match(out, /知らせ.*「hall」の条件に ND/);
+  assert.match(out, /知らせ.*「talk」は、公開の許可が無い/);
   const path = join(work, "pictured.json");
   writeFileSync(path, JSON.stringify(d));
   assert.match((await run("print-design.ts", path)).out, /画像 hall: 架空の図書館[\s\S]*名前が出るのに使わない場面: 無し[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);

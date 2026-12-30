@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import type { Draft, DraftImage, DraftScene } from "./design.ts";
-import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE } from "./rules.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -250,6 +250,7 @@ for (const path of designs) {
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
   for (const p of d.images ?? []) for (const [w] of (p.license ?? "").matchAll(/\b(?:NC|ND|SA)\b/g)) console.log(`  知らせ（外れに数えない） 画像「${p.id}」の条件に ${w} がある。この動画の使い方に合うか確かめ、合わなければ使わない`);
+  for (const p of (d.images ?? []).filter((p) => PRIVATE.test(p.license ?? ""))) console.log(`  知らせ（外れに数えない） 画像「${p.id}」は、公開の許可が無い。自分用や内部向けなら、このままでよい。公開するなら替える`);
   if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;

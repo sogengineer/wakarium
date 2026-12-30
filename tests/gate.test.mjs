@@ -582,6 +582,21 @@ test("書き出しは、名の似たほかの動画の MP4 を消さず、使っ
   }
 });
 
+test("公開の許可が無い画像があれば、書き出した後に知らせる", async () => {
+  await engine(async (url) => {
+    await finish(url);
+    edit(at.design, (d) => (d.images = [picture({ license: "非公開に限る", credit: "見本の作者" })]));
+    await step("approve", "images", said("自分で見るだけ"));
+    mkdirSync(at.images, { recursive: true });
+    writeFileSync(join(at.images, "hall.png"), "hall!");
+    fakeShots();
+    await step("done", "frames", said("無し"));
+  });
+  const { code, out } = await shoot({}, "render.ts", film);
+  assert.equal(code, 0, out);
+  assert.match(out, /公開の許可が無い画像がある: hall。/);
+});
+
 test("入口は動画の名から作るので、写した元の声を指さない", async () => {
   await engine(finish);
   writeFileSync(join(at.src, "entry.tsx"), 'import voice from "../../../public/voice/sample/manifest.json";\n');

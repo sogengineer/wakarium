@@ -8,7 +8,7 @@ A skill for Claude Code that makes narrated explainer videos in Japanese. You gi
 
 This is the bundled 10-second sample about a made-up library. A finished film has a voice and runs 50 to 220 seconds.
 
-The name joins two Japanese words: *wakari* (わかり, understanding) and *umu* (生む, to give rise to). Wakarium makes videos that give rise to understanding.
+The name joins two Japanese words: *wakari* (わかり, understanding) and *umu* (生む, to give rise to). Wakarium makes videos that give rise to understanding. They are meant for you, or for people close to you such as your own team. If you want to publish one, say so at the start, because fewer pictures can then be used.
 
 ## It checks the script before it draws
 
