@@ -10,19 +10,21 @@
 
 ## 変えるときに、一緒に直す所
 
-| 変える物 | 一緒に直す物 |
-|---|---|
-| `check-design.ts` の決まり | `design-format.md` の表、壊した設計図の試験 |
-| 手順・了承・止める条件 | `scripts/gate.ts`、SKILL.md の「The gate」、`tests/gate.test.mjs` の壊した見本 |
-| 見本（`src/films/sample/`） | `gate.ts` の `SAMPLE`（値は `pnpm test` が言う）、README の `docs/sample.gif` |
-| SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く。`pnpm test` が、書いてあるとおりに流す |
-| 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.ts`（機械で確かに見分けられる物だけ）、`design-format.md` |
-| 画像の決まり | `pictures.md`、`design-format.md`、`check-design.ts` の `checkImages`、`gate.ts` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` |
-| 秒の見積もり | `template/scripts/beats.ts`（検査と `voice.ts` が同じ物を読む）、`design-format.md` の `duration_sec`、見本の `design.json` |
-| 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、`template/scripts/design.ts`、見本の `design.json` |
-| 版 | `plugin.json` と `marketplace.json` の両方 |
-| 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す |
-| スキルの名前 | `plugins/<名前>`・`skills/<名前>` のフォルダ、`plugin.json`、`marketplace.json`、SKILL.md の `name`、README の入れ方。`pnpm test` が食い違いを見つける |
+| 変える物 | 一緒に直す物 | 守る物 |
+|---|---|---|
+| 検査の決まりの数（`scripts/rules.ts`） | `design-format.md` の表、`design-prompt.md`、`polish-prompt.md` | `tests/repo.test.mjs`。`design-format.md` は表の全部の行の数、プロンプトは試験に形を書いた数だけを照らす。ほかの文書（SKILL.md など）の数は目で見る |
+| 検査の照らし方（数でない決まり） | `check-design.ts`、`design-format.md` の表の文、壊した設計図の試験 | `tests/tools.test.mjs` の壊した設計図。試験を足したか、表の文が合うかは目で見る |
+| 秒とコマの数え方（`src/parts/timeline.ts`、声を作る前の見積もりは `scripts/beats.ts`） | `design-format.md` の `duration_sec`、見本の `design.json` | 描く部品・検査・`voice.ts` が、同じ値と関数を読む。式の数は `repo.test.mjs`、見本の秒は `tools.test.mjs`、場面の長さの判定は `tests/gate.test.mjs` |
+| 手順・了承・止める条件 | `scripts/gate.ts`、SKILL.md の「The gate」、`tests/gate.test.mjs` の壊した見本 | `gate.test.mjs` は道具が止まることを見る。SKILL.md の文は目で見る |
+| 見本（`src/films/sample/`） | `gate.ts` の `SAMPLE`（値は `pnpm test` が言う）、README の `docs/sample.gif` | `SAMPLE` は `gate.test.mjs`。`docs/sample.gif` は目で見る |
+| SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く | `gate.test.mjs` が SKILL.md・`design-prompt.md`・`build-prompt.md`・README の命令を、書いてあるとおりに流す。ほかのプロンプトの命令は目で見る |
+| 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.ts`（機械で確かに見分けられる物だけ）、`design-format.md` | 字数の上限は `repo.test.mjs`、形の照らしは `tools.test.mjs`。言い回しの決まりは目で見る |
+| 画像の決まり | `pictures.md`、`design-format.md`、`check-design.ts` の `checkImages`、`gate.ts` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` | 道具が止まることは `tools.test.mjs` と `gate.test.mjs`。指摘の文は `timeline.ts` の `UNCREDITED` の1か所。`pictures.md` が合うか、`Photo.tsx` と `uncredited` が画面で効くかは目で見る |
+| 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、`template/scripts/design.ts`、見本の `design.json` | `timeline.ts` と `design.ts` の型の食い違いは型の検査（`pnpm install` していないと飛ぶ）。`design-format.md` の形の例は目で見る |
+| README.md | README.ja.md | 見出しの段の並びとコードの枠は `repo.test.mjs`。本文と表の訳は目で見る |
+| 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す | 目で見る |
+
+版とスキルの名前の食い違いは `repo.test.mjs` が見つけるので、表に書かない。
 
 ## 変えた後
 

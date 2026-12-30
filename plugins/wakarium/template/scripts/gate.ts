@@ -2,8 +2,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest, MetaVoice, Progress, SpokenVoice } from "./design.ts";
-import { FPS, filesIn, paths, readJson, root, SCENE_SEC, scenesOf, stop, writeEntry } from "./film.ts";
+import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -39,9 +40,6 @@ export const narrationOf = (design: Design) => sha(JSON.stringify(design.scenes.
 export const readingsOf = (film: string) => sha(JSON.stringify(readJson<Manifest>(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
 
 export const imagesOf = (design: Design) => sha(JSON.stringify(design.images ?? []));
-
-/** Probe.tsx の uncredited が出す文 */
-export const UNCREDITED = "画像の出どころが出ていない";
 
 const checkImages = (film: string) => {
   const { design, images: dir } = paths(film);
@@ -83,8 +81,8 @@ const checkVoice = (film: string) => {
     });
   if (wrong.length) return `声が、いまの設計図の文と違う: ${wrong.map((l) => l.line_id).join(",")}`;
   const scenes = scenesOf(film);
-  const long = scenes.filter((s) => s.length / FPS < SCENE_SEC.least || s.length / FPS > SCENE_SEC.most);
-  if (long.length) return `3〜8秒の外の場面がある: ${long.map((s) => `場面${s.id}（${(s.length / FPS).toFixed(1)}秒）`).join("、")}`;
+  const long = scenes.filter((s) => outsideScene(s.length));
+  if (long.length) return `${SCENE_SEC.least}〜${SCENE_SEC.most}秒の外の場面がある: ${long.map((s) => `場面${s.id}（${(s.length / FPS).toFixed(1)}秒）`).join("、")}`;
   const total = scenes.reduce((sum, s) => sum + s.length, 0) / FPS;
   const [least, most] = plan.meta.target_sec ?? [0, Number.POSITIVE_INFINITY];
   if (!isSample(film) && (total < least || total > most)) return `声を入れた長さが ${total.toFixed(1)}秒で、頼まれた ${least}〜${most}秒の外`;

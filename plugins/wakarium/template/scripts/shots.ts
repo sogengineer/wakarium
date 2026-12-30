@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
-import { FPS, paths, scenesOf, stop } from "./film.ts";
-import { inputsOf, pass, readProgress, record, typecheck, UNCREDITED } from "./gate.ts";
+import { FPS, UNCREDITED } from "../src/parts/timeline.ts";
+import { paths, scenesOf, stop } from "./film.ts";
+import { inputsOf, pass, readProgress, record, typecheck } from "./gate.ts";
 import { openStage } from "./stage.ts";
 import { takeTitle } from "./title.ts";
 

@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import type { Draft, DraftImage, DraftScene } from "./design.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -20,19 +22,9 @@ if (designs.length === 0) {
   process.exit(2);
 }
 
-const POINTS = ["導入", "1", "2", "3", "まとめ"];
-const ROLES = [
-  { role: "title", name: "タイトルの1枚", scenes: [1, 1], sec: [3, 5] },
-  { role: "about", name: "何の動画か", scenes: [1, 2], sec: [3, 10] },
-  { role: "overview", name: "概要", scenes: [3, 6], sec: [20, 40] },
-  { role: "example", name: "具体例", scenes: [1, Infinity], sec: [0, Infinity] },
-  { role: "summary", name: "まとめ", scenes: [2, 3], sec: [10, 20] },
-];
+const POINT_NUMBERS = Array.from({ length: KEY_POINTS.max }, (_, i) => String(i + 1));
+const POINTS = ["導入", ...POINT_NUMBERS, "まとめ"];
 const ORDER: (string | undefined)[] = ROLES.map((r) => r.role);
-const TITLE = { min: 14, max: 24, line: 14, lines: 2, options: 5 };
-const LONGEST_SEC = 220;
-/** 文からの見積もりは、本物の声と数％ずれる。声を作った後の長さは、gate.ts が余りなしで見る */
-const GUESS = 0.05;
 /** 向きを言う「内側」などは、指す先がはっきりしている */
 const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そちら|あちら|向こう/g;
 const WHICH = /(?:これ|それ|あれ)(?!ぞれ|から|でも|まで|ら)/g;
@@ -44,19 +36,16 @@ const SPOKEN = [
   { name: "箇条書きの記号", found: /^\s*(?:[・●■◆▪•※＊*①-⑳]|[-－–]\s|[\d０-９]+[.)．）](?![\d０-９]))/m, fix: "文にする" },
   { name: "コードの断片", found: /`|=>|[=!<>]=|&&|\|\||[{}]|::|(?<![\w-])--[a-z]|[A-Za-z0-9]_[A-Za-z0-9]/, fix: "役目を言い、コードは画面に出す" },
 ];
-const LONG_NUMBER = 5;
 /** 日付と、英字や「第」に続く番号（規格・型番）は、量でないので丸められない */
 const NAMED_NUMBER = /\d{4}([/.])\d{1,2}\1\d{1,2}(?!\d)|(?:[A-Za-z][\s-]?|第)\d[\d.,:-]*/g;
 const THOUSANDS = /^\d{1,3}(?:,\d{3})+/;
 /** 2桁以上か小数の数が、単位を付けて3つ以上並ぶ形。月や年代、章の並びは、聞いて分かる */
-const NUMBER_ROW = /(?:(?:\d{2,}(?:\.\d+)?|\d\.\d+)(?![年月日時代章節条巻号番])[^\d\s、・,./]{1,4}[、・]\s*[^\d、・,./]{0,6}){2,}(?:\d{2,}|\d\.\d)/;
+const NUMBER_ROW = new RegExp(String.raw`(?:(?:\d{${NUMBER_ROW_SIZE.digits},}(?:\.\d+)?|\d\.\d+)(?![年月日時代章節条巻号番])[^\d\s、・,./]{1,4}[、・]\s*[^\d、・,./]{0,6}){${NUMBER_ROW_SIZE.count - 1},}(?:\d{${NUMBER_ROW_SIZE.digits},}|\d\.\d)`);
 const LINKS: (string | null | undefined)[] = ["だから", "でも", "たとえば", "すると", "次に"];
 const EXAMPLE = "例";
 const KINDS: (string | undefined)[] = ["人物", "場所", "作品", "製品", "ロゴ", "その他"];
 /** 出どころを画面に出さなくてよいと、はっきり言える条件だけ */
 const FREE = /^(?:CC0|Public Domain|パブリックドメイン|自作)(?=$|[\s（(])/i;
-/** 画面の下の隅に、1行で入る長さ */
-const CREDIT = 60;
 const beside = (design: string, name: string) => {
   const path = join(dirname(design), name);
   return existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -105,12 +94,12 @@ const checkOrder = (say: Say, scenes: DraftScene[]) => {
     if (mine.length < least || mine.length > most) say(`${name}が${mine.length}場面（${least}〜${most}場面）`);
     else if (sec < short || sec > long) say(`${name}が合わせて${sec}秒（${short}〜${long}秒）`);
   }
-  if (scenes.slice(-2).some((s) => s.role !== "summary")) say("最後の2場面が summary でない");
+  if (scenes.slice(-CLOSING_SCENES).some((s) => s.role !== "summary")) say(`最後の${CLOSING_SCENES}場面が summary でない`);
 };
 
 const checkHeading = (say: Say, isTitle: boolean, headline: string, subtext: string | null) => {
-  if (!isTitle && (len(headline) < 1 || len(headline) > 15)) say(`見出し${len(headline)}字（15字まで）「${headline}」`);
-  if (len(subtext) > 25) say(`補足${len(subtext)}字（25字まで）「${subtext}」`);
+  if (!isTitle && (len(headline) < 1 || len(headline) > HEADLINE_CHARS)) say(`見出し${len(headline)}字（${HEADLINE_CHARS}字まで）「${headline}」`);
+  if (len(subtext) > SUBTEXT_CHARS) say(`補足${len(subtext)}字（${SUBTEXT_CHARS}字まで）「${subtext}」`);
 };
 
 const checkSpoken = (say: Say, id: string, text: string) => {
@@ -120,7 +109,7 @@ const checkSpoken = (say: Say, id: string, text: string) => {
 /** 読みの文では規格名の英字もかなになり、番号と量を見分けられないので、字幕だけを見る */
 const checkNumbers = (say: Say, id: string, text: string) => {
   const plain = text.normalize("NFKC").replace(NAMED_NUMBER, "番号");
-  const long = [...plain.matchAll(/\d[\d,.]*/g)].filter((m) => m[0].replace(/\D/g, "").length >= LONG_NUMBER && (THOUSANDS.test(m[0]) || /^(?![号番])[\p{sc=Han}ァ-ヶ%]/u.test(plain.slice(m.index + m[0].length))));
+  const long = [...plain.matchAll(/\d[\d,.]*/g)].filter((m) => m[0].replace(/\D/g, "").length >= LONG_NUMBER_DIGITS && (THOUSANDS.test(m[0]) || /^(?![号番])[\p{sc=Han}ァ-ヶ%]/u.test(plain.slice(m.index + m[0].length))));
   if (long.length) say(`${id} の声に桁の多い数がある。「約1万」のように丸め、細かい値は画面に出す「${long.join("・")}」`);
   else if (NUMBER_ROW.test(plain)) say(`${id} の声に数が並んでいる。違いを1つ言い、数は画面に出す「${text}」`);
 };
@@ -128,12 +117,12 @@ const checkNumbers = (say: Say, id: string, text: string) => {
 const checkLines = (say: Say, s: DraftScene, ids: Set<string>) => {
   const lines = s.lines ?? [];
   const cues = s.visual_spec?.cues ?? [];
-  if (lines.length < 1 || lines.length > 2) say(`文が${lines.length}つ（1〜2つ）`);
+  if (lines.length < SCENE_LINES.min || lines.length > SCENE_LINES.max) say(`文が${lines.length}つ（${SCENE_LINES.min}〜${SCENE_LINES.max}つ）`);
   for (const [k, l] of lines.entries()) {
     const want = `s${String(s.scene_id).padStart(2, "0")}-${k + 1}`;
     if (l.line_id !== want || ids.has(l.line_id)) say(`line_id ${l.line_id}（${want} のはず）`);
     ids.add(l.line_id);
-    if (len(l.caption) > 38) say(`字幕${len(l.caption)}字（38字まで）`);
+    if (len(l.caption) > CAPTION_CHARS) say(`字幕${len(l.caption)}字（${CAPTION_CHARS}字まで）`);
     if (!l.speech) say(`${l.line_id} の speech が無い`);
     for (const text of new Set([(l.caption ?? "").replace(RUBY, ""), l.speech ?? ""])) checkSpoken(say, l.line_id, text);
     checkNumbers(say, l.line_id, l.caption ?? "");
@@ -152,13 +141,13 @@ const checkScene = (say: Say, s: DraftScene, before: DraftScene | undefined, ids
   if (s.scene_id !== (before?.scene_id ?? 0) + 1) say("scene_id が続いていない");
   if (text !== s.narration) say("narration と字幕の連結が違う");
   checkLines(say, s, ids);
-  if (len(text) < 14 || len(text) > 42) say(`声が${len(text)}字（14〜42字）`);
+  if (len(text) < SCENE_CHARS.min || len(text) > SCENE_CHARS.max) say(`声が${len(text)}字（${SCENE_CHARS.min}〜${SCENE_CHARS.max}字）`);
   checkHeading(say, isTitle, headline, subtext);
-  if (elements.length > 6) say(`部品が${elements.length}つ（6つまで）`);
+  if (elements.length > ELEMENTS) say(`部品が${elements.length}つ（${ELEMENTS}つまで）`);
 
   const want = secondsOf(s.lines ?? [], pace);
   if (!(Math.abs(want - s.duration_sec) <= 0.11)) say(`秒が ${s.duration_sec}（式では ${want}）`);
-  if (s.duration_sec < 3 || s.duration_sec > 8) say(`${s.duration_sec}秒（3〜8秒）`);
+  if (s.duration_sec < SCENE_SEC.least || s.duration_sec > SCENE_SEC.most) say(`${s.duration_sec}秒（${SCENE_SEC.least}〜${SCENE_SEC.most}秒）`);
 
   const place = ORDER.indexOf(s.role);
   const previous = ORDER.indexOf(before?.role);
@@ -201,7 +190,7 @@ const checkImages = (say: Say, { images = [], scenes }: Checked) => {
       .filter((p) => p.credit && p.scene_ids?.includes(id))
       .map((p) => p.credit)
       .join("　");
-    if (len(line) > CREDIT) say(`場面${id} の出どころが合わせて${len(line)}字（${CREDIT}字まで）`);
+    if (len(line) > CREDIT_CHARS) say(`場面${id} の出どころが合わせて${len(line)}字（${CREDIT_CHARS}字まで）`);
   }
 };
 
@@ -225,10 +214,10 @@ const checkWhole = (say: Say, d: Checked) => {
     else if (total < least * (1 - GUESS) || total > most * (1 + GUESS)) say(`${round(total)}秒（頼まれた長さは ${least}〜${most}秒）`);
   }
   if (total > LONGEST_SEC) say(`${round(total)}秒（${LONGEST_SEC}秒まで）`);
-  if (meta.key_points.length < 1 || meta.key_points.length > 3) say(`要点が${meta.key_points.length}つ（1〜3つ）`);
-  for (const p of ["1", "2", "3"]) if (has(p) !== Number(p) <= meta.key_points.length) say(`要点${p} と、その場面の有る無しが合わない`);
-  if (audit.terms.length > 6) say(`新しい言葉が${audit.terms.length}つ（6つまで）`);
-  for (const t of audit.terms) if (!opt.short && t.scene_id > scenes.length - 2) say(`新しい言葉「${t.term}」が、最後の2場面に出る`);
+  if (meta.key_points.length < KEY_POINTS.min || meta.key_points.length > KEY_POINTS.max) say(`要点が${meta.key_points.length}つ（${KEY_POINTS.min}〜${KEY_POINTS.max}つ）`);
+  for (const p of POINT_NUMBERS) if (has(p) !== Number(p) <= meta.key_points.length) say(`要点${p} と、その場面の有る無しが合わない`);
+  if (audit.terms.length > TERMS) say(`新しい言葉が${audit.terms.length}つ（${TERMS}つまで）`);
+  for (const t of audit.terms) if (!opt.short && t.scene_id > scenes.length - CLOSING_SCENES) say(`新しい言葉「${t.term}」が、最後の${CLOSING_SCENES}場面に出る`);
   if (audit.questions.length < 1) say("audit.questions が空");
   for (const q of audit.questions) if (!q.scene_ids?.length || q.scene_ids.some((id) => !ids.has(id))) say(`問い「${q.question}」に答える場面が無い`);
 };

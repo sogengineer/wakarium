@@ -1,12 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { timeline } from "../src/parts/timeline.ts";
+import { FPS, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
 
-export const FPS = 30;
-/** 計算より1コマか2コマ長いだけの場面で、声を作り直させない */
-export const SCENE_SEC = { least: 3, most: 8.1 };
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** never を書いた型を付けないと、呼んだ先で型が絞られない */

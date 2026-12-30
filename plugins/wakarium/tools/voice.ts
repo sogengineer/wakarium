@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
 import type { Design, Manifest, ManifestLine, SpokenVoice } from "../template/scripts/design.ts";
+import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
   node voice.ts list
@@ -20,9 +21,6 @@ const stop: (why: string, code?: number) => never = (why, code = 2) => {
 };
 
 const RATE = 44100;
-/** 土台の src/parts/timeline.ts と同じ数え方（コマの数）。違うと、ここで通った声が書き出しの前で止まる */
-const FPS = 30;
-const [LEAD, GAP, TAIL] = [9, 8, 12];
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -202,11 +200,15 @@ const make = async () => {
   let total = 0;
   let outside = 0;
   for (const s of scenes) {
-    const long = (LEAD + s.lines.reduce((sum, l) => sum + Math.ceil((spoken.get(l.line_id) ?? Number.NaN) * FPS), 0) + GAP * (s.lines.length - 1) + TAIL) / FPS;
-    total += long;
-    if (long >= 3 && long <= 8.1) continue;
+    const { length } = layScene(
+      s.lines.map((l) => spoken.get(l.line_id) ?? Number.NaN),
+      FPS,
+    );
+    total += length / FPS;
+    const out = outsideScene(length);
+    if (!out) continue;
     outside++;
-    console.log(`場面${s.scene_id} は ${long.toFixed(1)}秒で${long < 3 ? "短い" : "長い"}（3〜8秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
+    console.log(`場面${s.scene_id} は ${(length / FPS).toFixed(1)}秒で${out === "short" ? "短い" : "長い"}（${SCENE_SEC.least}〜${SCENE_SEC.most}秒の外）: ${s.lines.map((l) => l.line_id).join(",")}`);
   }
   const [least, most] = meta.target_sec ?? [0, Number.POSITIVE_INFINITY];
   console.log(`動画の長さは ${total.toFixed(1)}秒${total < least || total > most ? `で${total < least ? "短い" : "長い"}（頼まれた ${least}〜${most}秒の外）` : ""}`);

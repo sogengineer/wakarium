@@ -1,3 +1,5 @@
+import { GAP_SEC, LEAD_SEC, TAIL_SEC } from "../src/parts/timeline.ts";
+
 /** 声の速さを測る前に使う、1秒の拍の数 */
 export const BEATS_PER_SEC = 8;
 
@@ -18,4 +20,4 @@ export const paceOf = ({ meta: { voice } }: { meta: { voice?: { beats_per_sec?: 
   }
   return voice?.beats_per_sec ?? BEATS_PER_SEC;
 };
-export const secondsOf = (lines: { speech?: string }[], pace: number) => Math.round((lines.reduce((sum, l) => sum + beats(l.speech), 0) / pace + 0.28 * (lines.length - 1) + 0.7) * 10) / 10;
+export const secondsOf = (lines: { speech?: string }[], pace: number) => Math.round((lines.reduce((sum, l) => sum + beats(l.speech), 0) / pace + GAP_SEC * (lines.length - 1) + (LEAD_SEC + TAIL_SEC)) * 10) / 10;
