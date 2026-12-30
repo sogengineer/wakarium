@@ -45,6 +45,7 @@ const BROKEN = {
   私人かもしれない人物: [pictured({ kind: "人物" }), "public_role"],
   画像を使う場面が無い: [pictured({ scene_ids: [99] }), "使う場面が無い"],
   画像の場所がフォルダの外: [pictured({ file: "images/demo/../x.png" }), "file「images/demo/../x.png」"],
+  自作ではない画像: [pictured({ license: "自作ではない", credit: null }), "credit（画面に出す出どころ）が無い"],
   表示が長すぎる: [pictured({ credit: `見本の作者 / CC BY 4.0 / ${"あ".repeat(50)}` }), "60字まで"],
   声に括弧書き: [speak("取り置き（先に頼むこと）は、誰でも使えます。"), "s02-1 の声に括弧書きがある"],
   "漢字の後の、言い換えの括弧": [speak("取り置きの期限（リミット）は、その日の閉館です。"), "s02-1 の声に括弧書きがある"],
@@ -106,6 +107,14 @@ for (const [name, text, speech] of [
   ["年と日付", "取り置きは、2026年10月15日の夜まで続きます。"],
   ["月の並び", "休みの日は、10月、11月、12月に1日ずつあります。"],
   ["時刻の並び", "開く時刻は、10時30分、11時45分、12時15分の3回です。"],
+  ["斜線の日付", "期限は2026/10/15の夜までです。"],
+  ["点の日付", "期限は2026.10.15の夜までです。"],
+  ["規格の番号", "ISO 27001という規格を使います。", "アイエスオー27001という規格を使います。"],
+  ["規格の番号の後に漢字", "ISO 27001規格に合わせて、作ります。", "アイエスオー27001規格に合わせて、作ります。"],
+  ["通し番号", "この本は、第12480号として登録されました。"],
+  ["記号で終わる英字の読み", "C++（シープラスプラス）を使います。", "シープラスプラスを使います。"],
+  ["シャープで終わる英字の読み", "C#（シーシャープ）で作られました。", "シーシャープで作られました。"],
+  ["章の並び", "読むのは、第10章、第11章、第12章の3つです。"],
   ["小数で始まる文", "1.5倍の本を、取り置けるようになりました。"],
 ])
   test(`声の原稿で、要る形は落とさない: ${name}`, async () => {
@@ -149,7 +158,7 @@ test("推敲した原稿は、声の文だけを設計図に戻す", async () =>
   );
   const put = async (act, list) => {
     writeFileSync(polished, JSON.stringify(list));
-    return run("narration.mjs", act, path, polished);
+    return run("narration.mjs", act, path, draft, polished);
   };
   const text = "例えば朝にお願いし、夕方に借ります。";
   const next = [lines[0], { line_id: "s03-1", caption: text, speech: text, screen: ["混ぜない"], role: "title" }];
@@ -163,6 +172,27 @@ test("推敲した原稿は、声の文だけを設計図に戻す", async () =>
   assert.equal((await put("put", next)).code, 0);
   Object.assign(before.scenes[2].lines[0], { caption: text, speech: text });
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), before);
+});
+
+test("推敲の間に設計図の文が変わっていれば、古い原稿で上書きしない", async () => {
+  const [path, draft] = ["moved.json", "moved-draft.json"].map((f) => join(work, f));
+  writeFileSync(path, JSON.stringify(design()));
+  await run("narration.mjs", "take", path, draft);
+  const d = design();
+  d.scenes[1].lines[0].caption = "取り置きは、本を先に押さえます。";
+  writeFileSync(path, JSON.stringify(d));
+  const { code, out } = await run("narration.mjs", "put", path, draft, draft);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), d);
+  assert.equal(code, 1, out);
+  assert.match(out, /設計図の文が変わった: s02-1/);
+});
+
+test("原稿の書き出し先に設計図を渡しても、設計図を壊さない", async () => {
+  const path = join(work, "same.json");
+  writeFileSync(path, JSON.stringify(design()));
+  const { code } = await run("narration.mjs", "take", path, path);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), design());
+  assert.equal(code, 2);
 });
 
 test("--fill は、秒・合計・narration を声の文から書き込む", async () => {

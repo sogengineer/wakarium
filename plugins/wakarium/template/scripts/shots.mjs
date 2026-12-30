@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { FPS, paths, scenesOf, stop } from "./film.mjs";
-import { inputsOf, pass, readProgress, record, typecheck } from "./gate.mjs";
+import { inputsOf, pass, readProgress, record, typecheck, UNCREDITED } from "./gate.mjs";
 import { openStage } from "./stage.mjs";
 import { takeTitle } from "./title.mjs";
 
@@ -41,7 +41,8 @@ const worker = async () => {
         else if (type === "error") found.add(`エラー: ${text.slice(0, 200)}`);
       },
     });
-    if (kind !== "enter") for (const f of found) problems.push(`${name}: ${f}`);
+    /** 切り替えの途中は字が重なって当然だが、出どころは欠けてはいけない */
+    for (const f of found) if (kind !== "enter" || f.startsWith(UNCREDITED)) problems.push(`${name}: ${f}`);
   }
 };
 await Promise.all([worker(), worker(), worker(), worker()]);

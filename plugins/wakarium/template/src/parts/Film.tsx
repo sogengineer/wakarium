@@ -118,7 +118,6 @@ export const Film: FC<{ scenes: TimedScene[]; figures: Record<number, FC>; voice
               <>
                 <Heading stays={sameHeading} />
                 <Caption />
-                <Credit />
               </>
             )}
             {scene.lines.map((l) => (
@@ -128,6 +127,7 @@ export const Film: FC<{ scenes: TimedScene[]; figures: Record<number, FC>; voice
             ))}
           </SceneClock>
           {last?.titleLines && Last && <TitleLeaving scene={last} lines={last.titleLines} Picture={Last} />}
+          <Credit scene={scene} before={last} />
         </Sequence>
       );
     })}

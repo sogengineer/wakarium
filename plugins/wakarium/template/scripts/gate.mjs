@@ -39,6 +39,9 @@ export const readingsOf = (film) => sha(JSON.stringify(readJson(paths(film).mani
 
 export const imagesOf = (design) => sha(JSON.stringify(design.images ?? []));
 
+/** Probe.tsx の uncredited が出す文 */
+export const UNCREDITED = "画像の出どころが出ていない";
+
 const checkImages = (film) => {
   const { design, images: dir } = paths(film);
   const plan = readJson(design);
@@ -90,10 +93,13 @@ const checkVoice = (film) => {
 const checkImports = (film) => {
   const { src, figures } = paths(film);
   if (!existsSync(figures)) return `${figures} が無い`;
-  const bare = filesIn(src).filter((f) => /\.tsx?$/.test(f) && /staticFile|<(?:Img|img|image)\b|data:image|\burl\(|\.(?:png|jpe?g|webp|gif|avif|svg)\b/.test(readFileSync(f, "utf8")));
-  if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
   const films = join(root, "src/films");
   const inside = (dir, path) => !relative(dir, path).startsWith("..");
+  const mine = filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(src, f) || !inside(films, f)));
+  /** 声の <Audio> だけは、画像でないので staticFile を使ってよい */
+  const drawsPicture = (f) => /staticFile\(|\bImg\b|<(?:img|image)\b|data:image|\burl\(|\.(?:png|jpe?g|webp|gif|avif|svg)\b/.test(readFileSync(f, "utf8").replace(/<Audio\b[^>]*>/g, ""));
+  const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(f));
+  if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
   const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
     .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]))
@@ -180,7 +186,7 @@ const STEPS = [
       const { shots } = readProgress(film);
       if (!shots) return "全部の場面のコマを、まだ撮っていない";
       if (shots.of !== inputsOf(film)) return "検査の後に、設計図か声か絵が変わった";
-      const uncredited = shots.problems.filter((p) => p.includes("画像の出どころが出ていない"));
+      const uncredited = shots.problems.filter((p) => p.includes(UNCREDITED));
       return uncredited.length ? `画像があるのに、出どころが出ていないコマがある: ${uncredited.join("、")}` : null;
     },
     next: (film) => `node scripts/shots.mjs ${film} <出すフォルダ>`,

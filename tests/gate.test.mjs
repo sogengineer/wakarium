@@ -161,6 +161,42 @@ test("画像は、了承・ファイル・出どころの表示がそろうま�
     assert.match((await step("approve", "images", said("いいね"))).out, /images が無い/);
   }));
 
+test("共通の部品から直に描いた画像でも止まる。声の読み込みでは止めない", () =>
+  engine(async (url) => {
+    await finish(url);
+    const part = join(project, "src/parts/Portrait.tsx");
+    writeFileSync(part, 'import { Img as P, staticFile } from "remotion";\nexport const Portrait = () => <P src={staticFile("portrait")} />;\n');
+    try {
+      const { code, out } = await step();
+      assert.equal(code, 1, out);
+      assert.match(out, /画像を直に描いている: src\/parts\/Portrait\.tsx/);
+    } finally {
+      rmSync(part);
+    }
+  }));
+
+test("場面の切り替え中は、前の場面の画像の出どころも出す", async () => {
+  const { creditsAt } = await import(pathToFileURL(join(project, "src/parts/timeline.ts")));
+  const scene = (...credits) => ({ images: credits.map((credit) => ({ credit })) });
+  assert.deepEqual(creditsAt(scene(), scene("甲")), ["甲"]);
+  assert.deepEqual(creditsAt(scene("乙"), scene("甲")), ["乙", "甲"]);
+  assert.deepEqual(creditsAt(scene("甲"), scene("甲")), ["甲"]);
+  assert.deepEqual(creditsAt(scene(null)), []);
+});
+
+test("切り替え中のコマでも、出どころの欠けは指摘に残し、ほかは残さない", () =>
+  engine(async (url) => {
+    await finish(url);
+    const shoot = async (found) => {
+      extra.env = { ...fakeRenderer(project), FAKE_FOUND: found };
+      const { out } = await script("shots.mjs", film, join(work, "enter"), "4");
+      extra.env = process.env;
+      return out;
+    };
+    assert.match(await shoot("画像の出どころが出ていない「甲」"), /s04-1-enter: 画像の出どころが出ていない/);
+    assert.doesNotMatch(await shoot("文字が重なった"), /s04-1-enter/);
+  }));
+
 test("自分の動画を sample と名付けても、了承は飛ばせない", () =>
   engine(async (url) => {
     await finish(url);

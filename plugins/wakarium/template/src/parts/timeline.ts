@@ -27,6 +27,12 @@ export type TimedScene = {
   images: Picture[];
 };
 
+/** 1場面の出どころは1行。前の場面と同じなら、1行だけ */
+export const creditsAt = (scene: TimedScene, before?: TimedScene) => {
+  const lines = [scene, before].map((s) => (s?.images ?? []).flatMap((p) => p.credit ?? []).join("　"));
+  return [...new Set(lines)].filter(Boolean);
+};
+
 export const LEAD_SEC = 0.3;
 const GAP_SEC = 0.28;
 const TAIL_SEC = 0.4;

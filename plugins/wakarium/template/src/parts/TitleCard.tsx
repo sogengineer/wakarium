@@ -1,7 +1,6 @@
 import type { FC } from "react";
 import { AbsoluteFill } from "remotion";
 import { useScene } from "./motion";
-import { Credit } from "./Photo";
 import { BACK, C, SIZE } from "./theme";
 
 /** 最初のコマは、再生する前の1枚の絵として出るので、題と添え書きは動かさずに初めから見せる */
@@ -20,7 +19,6 @@ export const TitleCard: FC<{ lines: string[]; Picture: FC }> = ({ lines, Picture
       <AbsoluteFill data-figure="">
         <Picture />
       </AbsoluteFill>
-      <Credit />
     </AbsoluteFill>
   );
 };

@@ -91,7 +91,10 @@ export const fakeRenderer = (project) => {
   const lib = join(project, "node_modules");
   for (const [name, body] of [
     ["bundler", "exports.bundle = async () => 'site';"],
-    ["renderer", "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output }) => writeFileSync(output, 'still');"],
+    [
+      "renderer",
+      "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+    ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });
     writeFileSync(join(lib, "@remotion", name, "index.js"), body);
