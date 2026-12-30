@@ -12,7 +12,7 @@
 
 | 変える物 | 一緒に直す物 | 守る物 |
 |---|---|---|
-| 検査の決まりの数（`scripts/rules.ts`） | `design-format.md` の表、`design-prompt.md`、`polish-prompt.md` | `tests/repo.test.mjs`。`design-format.md` は表の全部の行の数、プロンプトは試験に形を書いた数だけを照らす。ほかの文書（SKILL.md など）の数は目で見る |
+| 検査の決まりの数（`scripts/rules.ts`） | `design-format.md` の表、`design-prompt.md`、`polish-prompt.md` | `tests/repo.test.mjs`。`design-format.md` では表の全部の行の数、プロンプトでは試験に形を書いた数だけを照らす。ほかの文書（SKILL.md など）の数は目で見る |
 | 検査の照らし方（数でない決まり） | `check-design.ts`、`design-format.md` の表の文、壊した設計図の試験 | `tests/tools.test.mjs` の壊した設計図。試験を足したか、表の文が合うかは目で見る |
 | 秒とコマの数え方（`src/parts/timeline.ts`、声を作る前の見積もりは `scripts/beats.ts`） | `design-format.md` の `duration_sec`、見本の `design.json` | 描く部品・検査・`voice.ts` が、同じ値と関数を読む。式の数は `repo.test.mjs`、見本の秒は `tools.test.mjs`、場面の長さの判定は `tests/gate.test.mjs` |
 | 手順・了承・止める条件 | `scripts/gate.ts`、SKILL.md の「The gate」、`tests/gate.test.mjs` の壊した見本 | `gate.test.mjs` は道具が止まることを見る。SKILL.md の文は目で見る |

@@ -6,7 +6,7 @@ import type { Design, Manifest } from "./design.ts";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** never を書いた型を付けないと、呼んだ先で型が絞られない */
+/** never を書いた型を付けないと、呼んだ側で型が絞られない */
 export const stop: (why: string, code?: number) => never = (why, code = 2) => {
   console.error(why);
   process.exit(code);
