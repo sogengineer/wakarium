@@ -47,6 +47,17 @@ test("文書のリンク先がある", () => {
   }
 });
 
+test("SKILL.md の担当の名前とモデルが、agents/ の定義と同じ", () => {
+  const defined = readdirSync(join(plugin, "agents")).map((file) => {
+    const head = read(join(plugin, "agents", file)).split("---")[1];
+    const [, agent] = head.match(/^name: (.+)$/m);
+    assert.equal(`${agent}.md`, file);
+    return `${name}:${agent} ${head.match(/^model: (.+)$/m)[1]}`;
+  });
+  const table = [...read(skill).matchAll(/^\| .+? \| `(\w+:\w+)` \| (.+?) \|/gm)].map(([, agent, model]) => `${agent} ${model === "the model of this session" ? "inherit" : model.replaceAll("`", "")}`);
+  assert.deepEqual(table.sort(), defined.sort());
+});
+
 test("道具の構文が正しい", () => {
   for (const path of files.filter((f) => f.endsWith(".mjs"))) {
     const r = spawnSync(process.execPath, ["--check", path], { encoding: "utf8" });
