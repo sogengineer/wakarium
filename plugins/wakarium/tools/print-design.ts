@@ -30,6 +30,8 @@ const unused = (p: Image) => {
   const name = p.name.replace(/[（(].*$/, "").trim();
   return d.scenes.filter((s) => !p.scene_ids.includes(s.scene_id) && [s.narration, s.on_screen_text.headline, s.on_screen_text.subtext, ...s.visual_spec.elements].join(" ").includes(name)).map((s) => s.scene_id);
 };
+const bare = (d.audit.names ?? []).filter((n) => !n.image);
+if (bare.length) console.log(`\n画像の無い名前（利用者に伝える）:${bare.map((n) => `\n  ${n.name}: ${n.why?.trim() || "まだ探していない"}`).join("")}`);
 for (const p of d.images ?? [])
   console.log(
     `\n画像 ${p.id}: ${p.name}（${p.kind}）${p.public_role ? ` ${p.public_role}` : ""}\n  何の画像か: ${p.shows}\n  使う場面: ${p.scene_ids.join("・")}\n  名前が出るのに使わない場面: ${unused(p).join("・") || "無し"}\n  出どころ: ${p.page ?? "自作"}\n  作者: ${p.author}\n  ライセンス: ${p.license}\n  画面に出す文: ${p.credit ?? "無し"}\n  取り込むファイル: ${p.file}（${(p.bytes / 1000).toFixed(0)} KB）`,

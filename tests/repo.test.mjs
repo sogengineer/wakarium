@@ -131,6 +131,7 @@ test("design-format.md の「機械が照らす決まり」の数が、検査の
     耳で聞く文: [rules.LONG_NUMBER_DIGITS, rules.NUMBER_ROW_SIZE.digits, rules.NUMBER_ROW_SIZE.count],
     "`meta.audience`": [],
     "`images`": [1, rules.CREDIT_CHARS],
+    "`audit.names`": [],
     "`line_id`": [2, 1],
     "`elements`": [rules.ELEMENTS],
     "`target_sec`": [rules.GUESS * 100],

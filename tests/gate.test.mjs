@@ -186,6 +186,7 @@ const withPicture = async (url) => {
 };
 
 const BAD_PICTURE = {
+  画像も理由も無い名前がある: [/画像も、使わない理由も無い名前がある: 架空の図書館/, () => edit(at.design, (d) => (d.audit.names = [{ name: "架空の図書館", image: null, why: null }]))],
   画像の了承が無い: [/まだ画像の一覧を了承していない/, () => edit(at.progress, (p) => delete p.images)],
   了承の後に一覧が変わった: [/画像の一覧が変わった/, () => edit(at.design, (d) => (d.images[0].page = "https://example.org/other"))],
   画像のファイルが無い: [/ファイルが無い: public\/images\/demo\/hall\.png/, () => rmSync(join(at.images, "hall.png"))],

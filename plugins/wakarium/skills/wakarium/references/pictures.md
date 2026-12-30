@@ -1,8 +1,16 @@
 # Pictures for proper names
 
-A picture is worth adding when the viewer hears a name and needs to see the thing to follow the story. Look for proper names in the plan: people, places, buildings, works, products, organizations. Tie each one to the scenes where the narration talks about it.
+A viewer recognizes a face, a building or a logo faster than a name in a box. So look for a picture for **every** proper name in the plan: people, places, buildings, works, products, tools, organizations. Tie each one to the scenes where the narration talks about it.
 
-Leave out names the viewer knows well (`meta.audience`), and names that are only mentioned. Most films need none, or one or two.
+`audit.names` lists the names. First read the script and the source once more and add what is missing, such as names written in kana or kanji, and people the source quotes. Then settle each name: put the `id` of its picture in `image`, or the reason for having none in `why`. The tools do not draw or render while a name has neither.
+
+| The name | What to do |
+|---|---|
+| A product, tool, language, framework or company | Use its official logo (see [Logos](#people-and-logos)), also when the viewer knows it well: that is when a logo is recognized at once |
+| A person, place, building or work the narration talks about | Look for a picture |
+| Mentioned once in passing, or a general technical term | A picture is optional. Write the reason in `why` |
+
+「見る人がよく知っている」 is not a reason to leave a picture out.
 
 Once a picture is in the film, use it every time the narration names that subject, not only the first time. List all those scenes in `scene_ids`. A face that turns back into a plain figure looks like a different person. `print-design.ts` lists, under 「名前が出るのに使わない場面」, the scenes that name the subject without its picture. It matches `name` up to the first bracket, so put there the word the narration uses. Add those scenes, or tell the user why the picture stays out.
 
@@ -63,7 +71,7 @@ Check that the terms fit this video:
 - **People:** only public figures, in their public role, or the user as the narrator. Write that role in `public_role`. Never show any other private person.
 - Do not change a face, a body or what the person is doing. Do not combine the picture with another one. Only cropping and resizing are allowed, and the crop must not change what seems to be happening.
 - Do not place words next to a person as if they had said them, unless the fact table has the quotation and its source.
-- **Logos:** read the owner's brand guidelines first, put that page in `page`, and follow it. Do not make it look as if the company recommends or works with the video.
+- **Logos:** take the file from the owner's own site or repository, not from a logo collection. Look there for the version made for the background you draw on (light or dark), and keep its shape and colors. `Photo` takes PNG, JPEG or WebP, so turn an SVG into a PNG with a transparent background. If the logo contains the name, do not write the name next to it. Read the owner's brand guidelines, put that page in `page`, and follow it. If they ask for permission that you do not have, or say nothing about videos, the logo is for a private film only: write `非公開に限る`. Do not make it look as if the company recommends or works with the video.
 
 ## When there is no usable picture
 
