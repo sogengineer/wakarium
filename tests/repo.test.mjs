@@ -113,6 +113,7 @@ test("design-format.md の「機械が照らす決まり」の数が、検査の
     具体例の位置: [],
     "`point`": [...Array.from({ length: KEY_POINTS.max }, (_, i) => i + 1), 1, KEY_POINTS.max],
     "`link`": [1],
+    つなぎの言葉: [rules.UNLINKED_SCENES],
     声: [1, ...span([SCENE_LINES.min, SCENE_LINES.max]), SCENE_CHARS.min, SCENE_CHARS.max, 1, rules.CAPTION_CHARS],
     "見出し・補足": [rules.HEADLINE_CHARS, rules.SUBTEXT_CHARS],
     "`speech`": [],
@@ -128,6 +129,7 @@ test("design-format.md の「機械が照らす決まり」の数が、検査の
     "`duration_sec`": [1, BEATS_PER_SEC, GAP_SEC, 1, Number((LEAD_SEC + TAIL_SEC).toFixed(2)), 1, beats("漢"), beats("。"), beats("1"), beats("「"), beats("あ"), SCENE_SEC.least, SCENE_SEC.most],
     "`total_duration_sec`": [rules.LONGEST_SEC],
     "`fact_ids`": [],
+    "`conclusion`": [],
     "`audit`": [rules.TERMS, CLOSING_SCENES],
   };
   const table = read(join(references, "design-format.md"))
@@ -171,6 +173,7 @@ test("プロンプトの文に書いた上限と下限が、検査の値と同�
       [/1文は(\d+)文字/g, [rules.CAPTION_CHARS]],
       [/描く部品は(\d+)つまで/g, [rules.ELEMENTS]],
       [/見出しは(\d+)文字、補足は(\d+)文字/g, [rules.HEADLINE_CHARS, rules.SUBTEXT_CHARS]],
+      [/続けて(\d+)場面まで/g, [rules.UNLINKED_SCENES]],
       [/1本で合わせて(\d+)つまで/g, [rules.TERMS]],
       [/最後の(\d+)場面/g, [rules.CLOSING_SCENES]],
       [/(\d+)秒まで/g, [rules.LONGEST_SEC]],

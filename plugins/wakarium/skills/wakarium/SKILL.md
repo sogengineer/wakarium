@@ -132,9 +132,9 @@ Write `src/films/<name>/facts.md`. The video may only say what is in this table,
 
 ### 3. Make the scene plan
 
-Give [design-prompt.md](references/design-prompt.md) to a fresh agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
+Give [design-prompt.md](references/design-prompt.md) to a fresh agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview that opens with the conclusion and ends with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
 
-Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand. The checker lets the estimated total miss `meta.target_sec` by 5%, but the finished voice must fit it exactly, so aim a few seconds inside the range.
+Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand. Then read the narration alone, without the pictures and `link`: the answer to the title must come before the reasons, and each sentence must say how it follows from the one before. A script can be correct line by line and still sound as if it jumps. The checker lets the estimated total miss `meta.target_sec` by 5%, but the finished voice must fit it exactly, so aim a few seconds inside the range.
 
 **Done when** the checker reports 0 findings and the title meets all three conditions: it says what the video is about, someone in the chosen audience who is new to the topic understands it, and it makes them want to watch.
 
@@ -203,6 +203,7 @@ The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeec
 |---|---|
 | A scene is too long | Cut words in that scene. If a meaning would be lost, split the scene |
 | A scene is too short | Add something from `facts.md` or the example, or join it with the next scene |
+| Any of these | Keep the connecting words at the head of a sentence (「だから」「でも」). They look spare on the page, but without them the talk jumps |
 | Only the whole film is too long or too short | Do the same in the `example` scenes, keeping each within 3 to 8 seconds |
 
 Reread each new sentence against `facts.md` and the rules in polish-prompt.md: a condition, a negation or who does it must not be lost. Rerun the checker with `--fill`. When `make` passes, record `done polish` once for all of them, listing the sentences before and after. After splitting or joining scenes, remake every line and show the plan to a viewer again (step 4).

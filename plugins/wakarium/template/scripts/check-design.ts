@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import type { Draft, DraftImage, DraftScene } from "./design.ts";
-import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE } from "./rules.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -42,6 +42,8 @@ const THOUSANDS = /^\d{1,3}(?:,\d{3})+/;
 /** 2桁以上か小数の数が、単位を付けて3つ以上並ぶ形。月や年代、章の並びは、聞いて分かる */
 const NUMBER_ROW = new RegExp(String.raw`(?:(?:\d{${NUMBER_ROW_SIZE.digits},}(?:\.\d+)?|\d\.\d+)(?![年月日時代章節条巻号番])[^\d\s、・,./]{1,4}[、・]\s*[^\d、・,./]{0,6}){${NUMBER_ROW_SIZE.count - 1},}(?:\d{${NUMBER_ROW_SIZE.digits},}|\d\.\d)`);
 const LINKS: (string | null | undefined)[] = ["だから", "でも", "たとえば", "すると", "次に"];
+/** 前の場面との関係が、耳で分かる文の始まり。前を指す「その」「この」も、つながりとして数える */
+const JOINT = /^(?:だから|ですから|なので|そのため|それで|そこで|すると|その|この|こう|そう|それ|これ|でも|ただ|しかし|けれど|ところが|一方|反対に|逆に|たとえば|例えば|例で|次[には]|まず|最後に|また|さらに|しかも|そして|つまり|なぜなら|というのも|理由は|実は|実際|では|同じ|ほかにも|ここで|ここから|まとめ|結論)/;
 const EXAMPLE = "例";
 const KINDS: (string | undefined)[] = ["人物", "場所", "作品", "製品", "ロゴ", "その他"];
 /** 出どころを画面に出さなくてよいと、はっきり言える条件だけ */
@@ -95,6 +97,28 @@ const checkOrder = (say: Say, scenes: DraftScene[]) => {
     else if (sec < short || sec > long) say(`${name}が合わせて${sec}秒（${short}〜${long}秒）`);
   }
   if (scenes.slice(-CLOSING_SCENES).some((s) => s.role !== "summary")) say(`最後の${CLOSING_SCENES}場面が summary でない`);
+};
+
+/** link は設計図の中だけの印で、見る人には聞こえない。声の頭の言葉を照らす */
+const checkJoints = (say: Say, scenes: DraftScene[]) => {
+  const first = scenes.findIndex((s) => s.role === "overview");
+  let bare: number[] = [];
+  const close = () => {
+    if (bare.length > UNLINKED_SCENES) say(`場面${bare[0]}〜${bare.at(-1)} の声に、つなぎの言葉が無い（続けて${UNLINKED_SCENES}場面まで）。link の関係を、文の頭で言う`);
+    bare = [];
+  };
+  for (const s of first < 0 ? [] : scenes.slice(first + 1)) {
+    if ((s.lines ?? []).some((l) => JOINT.test(l.caption ?? ""))) close();
+    else bare.push(s.scene_id);
+  }
+  close();
+};
+
+const checkConclusion = (say: Say, { scenes, audit: { conclusion } }: Checked) => {
+  if (!conclusion?.answer) return say("audit.conclusion（題の問いへの答えと、それを言う場面）が無い");
+  const early = scenes.filter((s) => s.role === "about" || s.role === "overview");
+  const last = early.findIndex((s) => s.role === "overview");
+  if (!early.slice(0, last + 1).some((s) => s.scene_id === conclusion.scene_id)) say(`結論を言うのが場面${conclusion.scene_id}。about か、overview の最初の場面で言う`);
 };
 
 const checkHeading = (say: Say, isTitle: boolean, headline: string, subtext: string | null) => {
@@ -242,7 +266,11 @@ for (const path of designs) {
     const ids = new Set<string>();
     for (const [i, s] of d.scenes.entries()) checkScene((what) => out.push(`場面${s.scene_id}: ${what}`), s, d.scenes[i - 1], ids, known);
     checkTitle((what) => out.push(`題: ${what}`), d);
-    if (!opt.short) checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
+    if (!opt.short) {
+      checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
+      checkJoints((what) => out.push(`つながり: ${what}`), d.scenes);
+      checkConclusion((what) => out.push(`結論: ${what}`), d);
+    }
     checkWhole((what) => out.push(`全体: ${what}`), d);
     checkImages((what) => out.push(`画像${what}`), d);
     checkAudience((what) => out.push(`見る人: ${what}`), d);

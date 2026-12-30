@@ -34,7 +34,7 @@ export const whole = () => {
     if (role === "title") return title;
     const s = structuredClone(second);
     const line_id = `s${String(i + 1).padStart(2, "0")}-1`;
-    const caption = "取り置きを頼んだ本は、ほかの人には貸し出されません。";
+    const caption = i > 2 && i % 2 === 0 ? "だから取り置きを頼んだ本は、ほかの人には貸し出されません。" : "取り置きを頼んだ本は、ほかの人には貸し出されません。";
     const lines = [{ line_id, caption, speech: caption }];
     const link = i <= 2 ? null : i % 2 ? "だから" : "でも";
     const point = { about: "導入", overview: "導入", example: "1", summary: "まとめ" }[role];
@@ -43,6 +43,7 @@ export const whole = () => {
   });
   d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, s) => sum + s.duration_sec, 0) * 10) / 10;
   d.meta.target_sec = [50, 60];
+  d.audit.conclusion = { answer: "取り置きを頼めば、着く前に借りられない", scene_id: 3 };
   return d;
 };
 

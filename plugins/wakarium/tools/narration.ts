@@ -22,7 +22,7 @@ if (act === "take") {
   if (existsSync(path) && statSync(path).ino === statSync(designPath).ino) stop("止めた: 原稿の書き出し先が、設計図そのもの\n次: 別の名前を渡す");
   write(
     path,
-    lines.map(({ s, line }) => ({ line_id: line.line_id, caption: line.caption, speech: line.speech, screen: [s.on_screen_text.headline, s.on_screen_text.subtext, ...s.visual_spec.elements].filter(Boolean) })),
+    lines.map(({ s, line }) => ({ line_id: line.line_id, caption: line.caption, speech: line.speech, link: s.link, screen: [s.on_screen_text.headline, s.on_screen_text.subtext, ...s.visual_spec.elements].filter(Boolean) })),
   );
   console.log(`${lines.length}文 → ${path}`);
   process.exit(0);
