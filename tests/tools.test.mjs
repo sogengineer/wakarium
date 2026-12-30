@@ -162,7 +162,31 @@ test("欄のそろった画像は通り、表示の要らない物と、確か�
   const other = named.scenes.find((s) => !named.images[0].scene_ids.includes(s.scene_id));
   other.narration += "架空の図書館です。";
   writeFileSync(path, JSON.stringify(named));
-  assert.match((await run("print-design.ts", path)).out, new RegExp(`名前が出るのに使わない場面: ${other.scene_id}\\n`));
+  assert.match((await run("print-design.ts", path)).out, new RegExp(`名前が出るのに使わない場面: ${other.scene_id}（理由がまだ無い）\\n`));
+});
+
+test("画像があるのに名前だけの場面は、理由を書くまで知らせる", async () => {
+  const d = whole();
+  speak("Goの本は、Googleの棚の隣に置いてあります。", "ゴーの本は、グーグルの棚の隣に置いてあります。")(d);
+  const { scene_id } = d.scenes[1];
+  d.images = [picture({ name: "公式のロゴ", scene_ids: [d.scenes[3].scene_id] })];
+  d.audit.names = [
+    { name: "Go", image: "hall", why: null },
+    { name: "Google", image: null, why: "名前だけの登場" },
+  ];
+  const before = await check(d);
+  assert.equal(before.code, 0, before.out);
+  assert.match(before.out, new RegExp(`知らせ.*「公式のロゴ」（場面${scene_id}）は、画像があるのに`));
+  d.audit.names[0].skip = [{ scene_ids: [scene_id], why: " " }];
+  assert.match((await check(d)).out, /画像があるのに/);
+  d.audit.names[0].skip[0].why = "棚の図を主役にする";
+  assert.doesNotMatch((await check(d)).out, /画像があるのに/);
+  d.audit.names = [
+    { name: "Go", image: null, why: "名前だけの登場" },
+    { name: "Google", image: "hall", why: null },
+  ];
+  speak("Goの本は、入口に近い棚に置いてあります。", "ゴーの本は、入口に近い棚に置いてあります。")(d);
+  assert.doesNotMatch((await check(d)).out, /画像があるのに/);
 });
 
 test("名前は、一覧に書けば通り、画像も理由も無い物だけを知らせる", async () => {
@@ -179,6 +203,31 @@ test("名前は、一覧に書けば通り、画像も理由も無い物だけ�
   const path = join(work, "names.json");
   writeFileSync(path, JSON.stringify(d));
   assert.match((await run("print-design.ts", path)).out, /画像の無い名前[\s\S]*Node\.js: 名前だけの登場\n {2}React: まだ探していない/);
+});
+
+test("同じ名前の画像が2枚あれば、どちらかを使う場面は知らせない", async () => {
+  const d = whole();
+  const [, a, b] = d.scenes;
+  for (const s of [a, b]) s.visual_spec.elements.push("架空の図書館");
+  d.images = [picture({ scene_ids: [a.scene_id] }), picture({ id: "new", file: "images/demo/new.png", scene_ids: [b.scene_id] })];
+  assert.doesNotMatch((await check(d)).out, /画像があるのに/);
+  d.images[1].scene_ids = [d.scenes[3].scene_id];
+  assert.match((await check(d)).out, new RegExp(`（場面${b.scene_id}）は、画像があるのに`));
+});
+
+test("使わない理由は、その名前の物だけを数え、名前の後の数字でも見落とさない", async () => {
+  const d = whole();
+  const [, s] = d.scenes;
+  s.visual_spec.elements.push("架空の駅2階");
+  d.images = [picture({ scene_ids: [d.scenes[3].scene_id] })];
+  const skip = [{ scene_ids: [s.scene_id], why: "地図で示す" }];
+  d.audit.names = [
+    { name: "架空の塔", image: "hall", why: null, skip },
+    { name: "架空の駅", image: "hall", why: null },
+  ];
+  assert.match((await check(d)).out, new RegExp(`（場面${s.scene_id}）は、画像があるのに`));
+  d.audit.names[1].skip = skip;
+  assert.doesNotMatch((await check(d)).out, /画像があるのに/);
 });
 
 test("推敲した原稿は、声の文だけを設計図に戻す", async () => {

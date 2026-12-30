@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
-import { type Design, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
+import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
@@ -57,6 +57,8 @@ const checkImages = (film: string) => {
   const images = plan.images ?? [];
   const open = unsettled(plan.audit);
   if (open.length) return `画像も、使わない理由も無い名前がある: ${open.join("、")}\n次: pictures.md のとおりに探し、audit.names の image か why を埋める`;
+  const gaps = forgotten(plan);
+  if (gaps.length) return `画像があるのに、名前だけで出る場面がある: ${gaps.join("、")}\n次: 画像の scene_ids にその場面を足す。使わないなら、audit.names の skip に場面と理由を書く`;
   if (images.length) {
     const { images: said } = readProgress(film);
     if (!said) return "利用者が、まだ画像の一覧を了承していない";
