@@ -25,6 +25,13 @@ Use only sources that state the terms of use on the page of the picture itself:
 
 Do not use a picture just because a search engine shows it, or one whose terms you cannot find. Open the page. Check in its description that it shows the right subject, since another person, building or product may have the same name.
 
+Take the newest picture you can use, above all for people, whose looks change. Do not stop at the first hit: search two or more places, and compare the dates when the pictures were taken.
+
+- Write the year it was taken in `shows`, so that the user sees it in the list. If it is more than about five years old, also plan a label with the year on the screen, such as 「写真は2018年」.
+- For a living person who is still active, do not use a picture more than 10 years old. Use a card with the name instead. For someone who has died or retired, an older picture from their active years is fine.
+- If a newer picture exists but its terms do not allow this use, do not use it. Tell the user it exists, and why the older one is on the list.
+- Someone who uploads another person's talk or photo again cannot give a license for it. Trust the terms only when the uploader made the picture or holds the rights.
+
 While looking, read pages only. **Do not download any picture before the user approves the list.** Get the file size from the page or from the site's API.
 
 ## Fill in the list

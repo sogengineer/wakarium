@@ -176,7 +176,7 @@ Show the user the title and the `print-design.ts` output before going on. Changi
 
 If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture whose license allows it. If the user narrates their own article, also look for their icon there. Read [pictures.md](references/pictures.md) first. Skip this step when neither applies.
 
-1. Pick the names and every scene that names them, find the pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
+1. Pick the names and every scene that names them, find the newest usable pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
 2. Run `node scripts/check-design.ts --fill src/films/<name>/design.json`.
 3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. First settle every scene it lists under 「名前が出るのに使わない場面」: use the picture there too, or say why not. With the list, name the people, places and products in the narration that have no picture, and why, so that the user can point to one you missed. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
 4. Only then download the files to `public/images/<name>/`. Do not send the user's name, project or address to the site.
