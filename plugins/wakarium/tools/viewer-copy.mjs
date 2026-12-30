@@ -6,7 +6,7 @@ if (!outPath) {
   process.exit(2);
 }
 const HIDDEN = ["role", "purpose", "point", "link", "message", "fact_ids"];
-const { audit: _, ...d } = JSON.parse(readFileSync(designPath, "utf8"));
+const { audit: _, images: __, ...d } = JSON.parse(readFileSync(designPath, "utf8"));
 delete d.meta.key_points;
 delete d.meta.audience;
 for (const s of d.scenes) for (const k of HIDDEN) delete s[k];

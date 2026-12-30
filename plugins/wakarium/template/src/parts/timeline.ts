@@ -1,5 +1,8 @@
+export type Picture = { id: string; shows: string; file: string; license: string; credit: string | null; scene_ids: number[] };
+
 export type Script = {
   meta: { title: string };
+  images?: Picture[];
   scenes: {
     scene_id: number;
     role: string;
@@ -21,6 +24,7 @@ export type TimedScene = {
   lines: TimedLine[];
   headline: string;
   subtext: string | null;
+  images: Picture[];
 };
 
 export const LEAD_SEC = 0.3;
@@ -48,6 +52,7 @@ export const timeline = (script: Script, voice: Voice, fps: number): TimedScene[
       lines,
       headline: s.on_screen_text.headline,
       subtext: s.on_screen_text.subtext,
+      images: (script.images ?? []).filter((p) => p.scene_ids.includes(s.scene_id)),
     };
     from += scene.length;
     return scene;

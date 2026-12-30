@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { FPS, filesIn, paths, readJson, root, SCENE_SEC, scenesOf, stop, writeEntry } from "./film.mjs";
 
@@ -25,8 +25,8 @@ export const record = (film, key, value) => writeFileSync(paths(film).progress, 
 
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
 export const inputsOf = (film) => {
-  const { src, voice } = paths(film);
-  const used = [...filesIn(src).filter((f) => /\.tsx?$|design\.json$/.test(f)), ...filesIn(join(root, "src/parts")), ...filesIn(voice)];
+  const { src, voice, images } = paths(film);
+  const used = [...filesIn(images), ...filesIn(src).filter((f) => /\.tsx?$|design\.json$/.test(f)), ...filesIn(join(root, "src/parts")), ...filesIn(voice)];
   return sha(...used.flatMap((f) => [relative(root, f), readFileSync(f)]));
 };
 
@@ -36,6 +36,27 @@ export const storyOf = (design) => sha(titleText(design), JSON.stringify(design.
 /** 題は推敲しない。speech は読みをかなに直すだけのことがあるので、字幕の文だけを見る */
 export const narrationOf = (design) => sha(JSON.stringify(design.scenes.slice(1).map((s) => s.lines.map((l) => l.caption))));
 export const readingsOf = (film) => sha(JSON.stringify(readJson(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
+
+export const imagesOf = (design) => sha(JSON.stringify(design.images ?? []));
+
+const checkImages = (film) => {
+  const { design, images: dir } = paths(film);
+  const plan = readJson(design);
+  const images = plan.images ?? [];
+  if (images.length) {
+    const { images: said } = readProgress(film);
+    if (!said) return "利用者が、まだ画像の一覧を了承していない";
+    if (said.of !== imagesOf(plan)) return "了承の後に、画像の一覧が変わった";
+  }
+  const wanted = new Map(images.map((p) => [join(root, "public", p.file), p]));
+  for (const [path, p] of wanted) {
+    if (dirname(path) !== dir) return `「${p.id}」の file が、この動画のフォルダ（images/${film}/）の外を指す`;
+    if (!existsSync(path)) return `「${p.id}」のファイルが無い: public/${p.file}`;
+    if (statSync(path).size !== p.bytes) return `「${p.id}」の大きさが、了承した一覧と違う（一覧 ${p.bytes}、ファイル ${statSync(path).size} バイト）`;
+  }
+  const extra = filesIn(dir).filter((f) => !wanted.has(f));
+  return extra.length ? `設計図に無い画像がある: ${extra.map((f) => relative(root, f)).join("、")}` : null;
+};
 
 const checkDesign = (film) => {
   const { src, design } = paths(film);
@@ -69,6 +90,8 @@ const checkVoice = (film) => {
 const checkImports = (film) => {
   const { src, figures } = paths(film);
   if (!existsSync(figures)) return `${figures} が無い`;
+  const bare = filesIn(src).filter((f) => /\.tsx?$/.test(f) && /staticFile|<(?:Img|img|image)\b|data:image|\burl\(|\.(?:png|jpe?g|webp|gif|avif|svg)\b/.test(readFileSync(f, "utf8")));
+  if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
   const films = join(root, "src/films");
   const inside = (dir, path) => !relative(dir, path).startsWith("..");
   const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
@@ -102,6 +125,12 @@ const STEPS = [
       return polish.of === narrationOf(readJson(paths(film).design)) ? null : "推敲の後に、声の文が変わった";
     },
     next: (film) => `polish-prompt.md で推敲し（後から変えた文だけなら、その決まりで読み直し）、${CHECK} ${film} done polish <変えた所と戻した所を書いたファイル>`,
+  },
+  {
+    key: "images",
+    name: "画像",
+    show: checkImages,
+    next: (film) => `print-design.mjs の画像の一覧を利用者に見せ、${CHECK} ${film} approve images <利用者の言葉を書いたファイル>。取り込むのは、その後。了承が無ければ images から外し、札か図で代える`,
   },
   {
     key: "voice-choice",
@@ -150,7 +179,9 @@ const STEPS = [
     show: (film) => {
       const { shots } = readProgress(film);
       if (!shots) return "全部の場面のコマを、まだ撮っていない";
-      return shots.of === inputsOf(film) ? null : "検査の後に、設計図か声か絵が変わった";
+      if (shots.of !== inputsOf(film)) return "検査の後に、設計図か声か絵が変わった";
+      const uncredited = shots.problems.filter((p) => p.includes("画像の出どころが出ていない"));
+      return uncredited.length ? `画像があるのに、出どころが出ていないコマがある: ${uncredited.join("、")}` : null;
     },
     next: (film) => `node scripts/shots.mjs ${film} <出すフォルダ>`,
   },
@@ -178,8 +209,8 @@ const STEPS = [
 ];
 
 const NEEDS = {
-  title: ["design", "voice", "parts"],
-  shots: ["design", "voice", "parts"],
+  title: ["design", "images", "voice", "parts"],
+  shots: ["design", "images", "voice", "parts"],
   render: STEPS.map((s) => s.key).filter((k) => k !== "render"),
   all: STEPS.map((s) => s.key),
 };

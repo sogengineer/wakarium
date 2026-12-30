@@ -1,6 +1,6 @@
 ---
 name: wakarium
-description: Makes a narrated explainer video in Japanese (16:9 MP4 with captions and synthetic voice) with Remotion, fitted to a chosen viewer who is new to the topic. Works in order - ask, fact table, scene plan, a test with a first-time viewer, polishing the narration, voice choice, drawing, frame-by-frame check, render - so that wrong claims and confusing stories are caught before anything is drawn. Use whenever the user wants a video that explains a product, tool, mechanism, feature or procedure, even if they only say "make a video about this", "解説動画を作って", "紹介動画", "説明の動画", "この仕組みを動画にして", or asks to plan, script or fix such a video. Not for editing filmed footage, screen recordings, live-action, music videos, or slides.
+description: Makes a narrated explainer video in Japanese (16:9 MP4 with captions and synthetic voice) with Remotion, fitted to a chosen viewer who is new to the topic. Works in order - ask, fact table, scene plan, a test with a first-time viewer, polishing the narration, licensed pictures for proper names, voice choice, drawing, frame-by-frame check, render - so that wrong claims and confusing stories are caught before anything is drawn. Use whenever the user wants a video that explains a product, tool, mechanism, feature or procedure, even if they only say "make a video about this", "解説動画を作って", "紹介動画", "説明の動画", "この仕組みを動画にして", or asks to plan, script or fix such a video. Not for editing filmed footage, screen recordings, live-action, music videos, or slides.
 ---
 
 # Make an explainer video
@@ -32,16 +32,17 @@ The narration is Japanese, and so are the prompts and the tools' messages. Their
 | [references/design-format.md](references/design-format.md) | Step 3, or when the checker reports something |
 | [references/viewer-prompt.md](references/viewer-prompt.md) | Step 4 |
 | [references/polish-prompt.md](references/polish-prompt.md) | Step 5 |
-| [references/licenses.md](references/licenses.md) | Step 1 (the Remotion row only), step 6 (voice), step 9 (hand-over) |
-| [references/build-prompt.md](references/build-prompt.md) | Step 7 |
+| [references/pictures.md](references/pictures.md) | Step 6 |
+| [references/licenses.md](references/licenses.md) | Step 1 (the Remotion row only), step 7 (voice), step 10 (hand-over) |
+| [references/build-prompt.md](references/build-prompt.md) | Step 8 |
 
-Needs Node.js 22.18 or later and `ffmpeg`. Steps 1 to 5 need only Node.js, so do not install anything or start an engine before step 6.
+Needs Node.js 22.18 or later and `ffmpeg`. Steps 1 to 6 need only Node.js, so do not install anything or start an engine before step 7.
 
 ## The gate
 
 The tools stop when an earlier step is missing, or when something changed after it was checked or approved. The message says what is missing and what to run. Do what it says; do not edit `progress.json`, the tools or the recorded hashes to get past it.
 
-Two records belong to the user: the title card and the voice. Run `approve` only after the user has answered in this conversation, and copy their words exactly. If they have not answered, wait. An approval you write yourself defeats the check, because nobody else will notice a title or voice the user never chose.
+Three records belong to the user: the title card, the voice and the list of pictures. Run `approve` only after the user has answered in this conversation, and copy their words exactly. If they have not answered, wait. An approval you write yourself defeats the check, because nobody else will notice a title, voice or picture the user never chose.
 
 Write the words for `approve` and `done` to a text file with your file tool, and pass the path. Words typed into a command can be run by the shell when they contain `$(...)` or backquotes.
 
@@ -142,11 +143,24 @@ The plan was written to be correct. This step makes it easy to hear. Only the wo
 
 If a caption changes after this, reread that sentence by the rules in the prompt and record `done polish` again. A sentence that changes only in `speech`, to fix a reading, does not need it.
 
-Show the user the title and the `print-design.mjs` output before going on. Changing a sentence is cheap here and expensive after step 7.
+Show the user the title and the `print-design.mjs` output before going on. Changing a sentence is cheap here and expensive after step 8.
 
 **Done when** the checker reports 0 findings, `step.mjs` shows the polish as done, and the user accepts the script.
 
-### 6. Choose and make the voice
+### 6. Find pictures for proper names
+
+If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture whose license allows it. Read [pictures.md](references/pictures.md) first. Skip this step when no name needs one.
+
+1. Pick the names and scenes, find the pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
+2. Run `node scripts/check-design.mjs --fill src/films/<name>/design.json`. It refuses a picture without a source, author, license or required credit.
+3. Show the user the list that `print-design.mjs` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. Record their words: `node scripts/step.mjs <name> approve images <words.txt>`.
+4. Only then download the files to `public/images/<name>/`. Do not send the user's name, project or address to the site.
+
+If the user says no or cannot answer, download nothing. Move the list from `images` to `src/films/<name>/pictures-not-used.json`, use a card with the name or your own drawing instead, and say so when you hand over. If the list changes after approval, ask again.
+
+**Done when** `step.mjs` shows the pictures as done.
+
+### 7. Choose and make the voice
 
 The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeech by default; set `TTS_URL` for another).
 
@@ -161,7 +175,7 @@ If there is no engine yet, `make --silent` gives silent files of about the right
 
 **Done when** `step.mjs` shows every voice step as done.
 
-### 7. Draw it and look at every scene
+### 8. Draw it and look at every scene
 
 Run `npm install` in the project. Remotion also needs its own browser: ask the user before downloading it, then run `npx remotion browser ensure` in the project. The scripts never download it themselves.
 
@@ -175,11 +189,11 @@ Any later change to the plan, the voice or the drawing makes steps 3 to 5 due ag
 
 **Done when** picture and narration agree in every scene and `step.mjs` asks for the render.
 
-### 8. For a series, show the first film before making the rest
+### 9. For a series, show the first film before making the rest
 
 Finish one film and wait for the user's reaction. A wrong tone or style repeated across four films costs four times as much. After approval, reuse the same voice, `src/parts/` and example. A film must not import from another film's folder, because fixing one would break the other; the gate refuses it. Move what they share to `src/parts/`. Each film must still make sense on its own.
 
-### 9. Render and hand over
+### 10. Render and hand over
 
 Run `node scripts/render.mjs <name>`. It writes `out/<name>.mp4` and `out/<name>.jpg` (the title card, usable as a thumbnail) and checks size, frame rate, sound track and length. `out/<name>.json` records which plan, voice and drawing the MP4 was made from. Run `node scripts/step.mjs <name>` once more just before handing over: it reports an MP4 that is older than its inputs.
 
@@ -187,6 +201,7 @@ Tell the user:
 
 - where the files are, and the length
 - **what was not checked.** No tool here can hear. Ask the user to play it once from start to end and listen for accents, odd pauses, volume, and whether the voice sounds natural. Add facts still unconfirmed and viewer remarks left in place
+- every picture used, with its source and license, and every name shown as a card or drawing because no picture could be used
 - the viewer you assumed, if the user did not confirm one, and whether the narration was polished without yomiyasu
 - the voice name and license, and whether Remotion needs a paid license
 

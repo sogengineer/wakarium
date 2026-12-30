@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { paths, readJson, stop } from "./film.mjs";
-import { inputsOf, list, narrationOf, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.mjs";
+import { imagesOf, inputsOf, list, narrationOf, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.mjs";
 
 const USAGE = `使い方:
   node scripts/step.mjs <動画の名前>                              どこまで済み、次に何が足りないか
-  node scripts/step.mjs <動画の名前> approve title|voice <ファイル>   利用者が選んだときの言葉を、そのまま残す
+  node scripts/step.mjs <動画の名前> approve title|images|voice <ファイル>   利用者が選んだときの言葉を、そのまま残す
   node scripts/step.mjs <動画の名前> done viewer|polish|readings|frames <ファイル>   分かったことを残す
   言葉は、先にファイルへ書く（命令に直に書くと、シェルが中の記号を実行することがある）`;
 
@@ -26,6 +26,10 @@ const RECORDS = {
     need(seen && existsSync(still), `見せる画像が無い\n次: node scripts/title.mjs ${film}`);
     need(seen.image === shaOf(still) && seen.text === titleText(plan()), `画像を作った後に題が変わった\n次: node scripts/title.mjs ${film} で作り直して、利用者に見せる`);
     record(film, "title", { words, image: seen.image, text: seen.text, at });
+  },
+  "approve images": () => {
+    need(plan().images?.length, "設計図に images が無い。画像を使わないなら、了承は要らない");
+    record(film, "images", { words, of: imagesOf(plan()), at });
   },
   "approve voice": () => {
     const { voice } = plan().meta;

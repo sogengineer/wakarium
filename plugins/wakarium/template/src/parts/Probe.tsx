@@ -44,7 +44,7 @@ const lineOf = (el: SVGGeometryElement, x: number, y: number): [number, number][
 };
 
 const painted = (el: Element) => {
-  if (el instanceof SVGGeometryElement) return true;
+  if (el instanceof SVGGeometryElement || el instanceof HTMLImageElement) return true;
   if (!(el instanceof HTMLElement)) return false;
   const { backgroundColor, backgroundImage, borderTopWidth } = getComputedStyle(el);
   return backgroundColor !== "rgba(0, 0, 0, 0)" || backgroundImage !== "none" || Number.parseFloat(borderTopWidth) > 0;
@@ -68,6 +68,15 @@ const struck = (boxes: Box[], x: number, y: number) => {
   return found;
 };
 
+/** gate.mjs は、この文で始まる指摘が残る間は書き出さない */
+const uncredited = () => {
+  const shown = [...document.querySelectorAll("[data-credit]")]
+    .filter((el) => seen(el) >= 0.9)
+    .map((el) => el.textContent)
+    .join("　");
+  return [...document.querySelectorAll<HTMLElement>("[data-photo]")].filter((el) => seen(el) >= 0.25 && !shown.includes(el.dataset.photo ?? "")).map((el) => `画像の出どころが出ていない「${el.dataset.photo}」`);
+};
+
 export const Probe: FC = () => {
   const frame = useCurrentFrame();
   const origin = useRef<HTMLDivElement>(null);
@@ -76,9 +85,10 @@ export const Probe: FC = () => {
     const { left: x, top: y } = origin.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const boxes = textBoxes(x, y);
     for (const a of boxes) {
-      if (a.l < 60 || a.r > 1860 || a.t < 20 || a.b > 1000) found.push(`画面の余白に出た「${a.text}」 ${[a.l, a.t, a.r, a.b].map(Math.round)}`);
+      const credit = a.el.matches("[data-credit]");
+      if (a.l < 60 || a.r > 1860 || a.t < 20 || a.b > (credit ? 1072 : 1000)) found.push(`画面の余白に出た「${a.text}」 ${[a.l, a.t, a.r, a.b].map(Math.round)}`);
       const size = Number.parseFloat(getComputedStyle(a.el).fontSize);
-      if (size < 32) found.push(`文字が小さい（${size}px）「${a.text}」`);
+      if (size < 32 && !credit) found.push(`文字が小さい（${size}px）「${a.text}」`);
       const box = a.el.closest("[data-box]")?.getBoundingClientRect();
       if (box && (a.l < box.left - x + 6 || a.r > box.right - x - 6 || a.t < box.top - y - 2 || a.b > box.bottom - y + 2)) found.push(`カードからはみ出した「${a.text}」`);
     }
@@ -88,7 +98,7 @@ export const Probe: FC = () => {
         if (overlaps(a, b)) found.push(`文字が重なった「${a.text}」と「${b.text}」`);
       }
     }
-    found.push(...struck(boxes, x, y));
+    found.push(...struck(boxes, x, y), ...uncredited());
     console.log(`PROBE ${JSON.stringify({ frame, found: [...new Set(found)] })}`);
   });
   return <div ref={origin} style={{ position: "absolute", left: 0, top: 0 }} />;

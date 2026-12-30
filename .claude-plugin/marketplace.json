@@ -8,7 +8,7 @@
     {
       "name": "wakarium",
       "source": "./plugins/wakarium",
-      "description": "Plans, checks, voices and renders a narrated Japanese explainer video with Remotion. Every claim comes from a fact table, a script checks the plan, a first-time viewer from your chosen audience tests the script, and the narration is polished for the ear before anything is drawn.",
+      "description": "Plans, checks, voices and renders a narrated Japanese explainer video with Remotion. Every claim comes from a fact table, a script checks the plan, a first-time viewer from your chosen audience tests the script, the narration is polished for the ear, and pictures are used only with a checked license and your approval.",
       "tags": ["video", "remotion", "explainer", "japanese", "text-to-speech"],
       "version": "0.2.0"
     }

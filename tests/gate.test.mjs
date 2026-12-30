@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { engine, extra, fakeRenderer, node, run, sample, tools, whole, work } from "./helpers.mjs";
+import { engine, extra, fakeRenderer, node, picture, run, sample, tools, whole, work } from "./helpers.mjs";
 import { plugin, repo } from "./plugin.mjs";
 
 const project = join(work, "gate");
@@ -48,6 +48,7 @@ const pick = async (url, design, speaker = "7") => {
 const make = (url, ...more) => run("voice.mjs", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
 
 const finish = async (url) => {
+  rmSync(at.images, { recursive: true, force: true });
   mkdirSync(at.src, { recursive: true });
   cpSync(join(sample, "facts.md"), join(at.src, "facts.md"));
   writeFileSync(at.design, JSON.stringify(whole()));
@@ -115,6 +116,49 @@ test("手順がそろえば全部済み、1つ崩れれば、そこで止まっ�
       assert.equal(r.code, 2, name);
       assert.match(r.out, want, name);
     }
+  }));
+
+const withPicture = async (url) => {
+  await finish(url);
+  edit(at.design, (d) => (d.images = [picture()]));
+  await step("approve", "images", said("この1枚を使って"));
+  mkdirSync(at.images, { recursive: true });
+  writeFileSync(join(at.images, "hall.png"), "hall!");
+  fakeShots();
+  await step("done", "frames", said("無し"));
+  fakeRender();
+};
+
+const BAD_PICTURE = {
+  画像の了承が無い: [/まだ画像の一覧を了承していない/, () => edit(at.progress, (p) => delete p.images)],
+  了承の後に一覧が変わった: [/画像の一覧が変わった/, () => edit(at.design, (d) => (d.images[0].page = "https://example.org/other"))],
+  画像のファイルが無い: [/ファイルが無い: public\/images\/demo\/hall\.png/, () => rmSync(join(at.images, "hall.png"))],
+  了承した物と大きさが違う: [/大きさが、了承した一覧と違う/, () => writeFileSync(join(at.images, "hall.png"), "ほかの画像")],
+  一覧に無い画像がある: [/設計図に無い画像がある: public\/images\/demo\/other\.png/, () => writeFileSync(join(at.images, "other.png"), "x")],
+  作者の欄が空: [/author が無い/, () => edit(at.design, (d) => (d.images[0].author = ""))],
+  画像を直に描く: [/画像を直に描いている/, () => writeFileSync(at.figures, `${DRAWN}const src = staticFile("images/demo/hall.png");\n`)],
+  出どころがコマに出ていない: [/出どころが出ていないコマがある/, () => fakeShots(["s04-3-mid: 画像の出どころが出ていない「見本の作者」"])],
+  検査の後に画像が変わった: [/検査の後に/, () => writeFileSync(join(at.images, "hall.png"), "hill!")],
+};
+
+test("画像は、了承・ファイル・出どころの表示がそろうまで書き出さない", () =>
+  engine(async (url) => {
+    await withPicture(url);
+    const all = await step();
+    assert.equal(all.code, 0, all.out);
+    for (const [name, [want, spoil]] of Object.entries(BAD_PICTURE)) {
+      await withPicture(url);
+      spoil();
+      for (const [{ code, out }, stopped] of [
+        [await step(), 1],
+        [await render(), 2],
+      ]) {
+        assert.equal(code, stopped, name);
+        assert.match(out, want, name);
+      }
+    }
+    await finish(url);
+    assert.match((await step("approve", "images", said("いいね"))).out, /images が無い/);
   }));
 
 test("自分の動画を sample と名付けても、了承は飛ばせない", () =>
@@ -283,7 +327,7 @@ const fillIn = (command, map) =>
 
 test("SKILL.md とプロンプトの命令は、書いてあるとおりに流せる", () =>
   engine(async (url) => {
-    await finish(url);
+    await withPicture(url);
     const tried = join(work, "tried");
     const words = said("無し");
     const map = {

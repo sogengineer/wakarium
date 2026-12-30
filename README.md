@@ -21,14 +21,15 @@ flowchart TD
     C -- "none" --> V{"First-time viewer<br/>title only,<br/>then the script"}
     V -- "could not answer, or<br/>needless explanation" --> D
     V -- "answered" --> P["Polish the narration<br/>wording only,<br/>for the ear"]
-    P --> S["Voice<br/>you choose by ear"]
+    P --> I["Pictures for names<br/>license checked,<br/>you approve the list"]
+    I --> S["Voice<br/>you choose by ear"]
     S --> B["Draw, and look at<br/>every scene"]
     B --> M["MP4 and<br/>thumbnail"]
     classDef check fill:#fff8c5,stroke:#9a6700,color:#3b2300
     classDef step fill:#ddf4ff,stroke:#0969da,color:#0a3069
     classDef out fill:#dafbe1,stroke:#1a7f37,color:#0f5323
     class C,V check
-    class Q,F,D,P,S,B step
+    class Q,F,D,P,I,S,B step
     class M out
 ```
 
@@ -44,6 +45,10 @@ Before any voice is made, a Sonnet subagent rewrites the narration as a script t
 
 If the separate skill [yomiyasu](https://github.com/nanaism/yomiyasu) is installed, its rules for natural Japanese are applied first. Without it, this step still runs with the rules above.
 
+### It finds pictures for names, with their licenses
+
+When a person, place or product is easier to follow when seen, the skill looks for a picture whose license allows it. It shows you the list before downloading anything, and the film shows the credit on screen.
+
 ## The tools stop when a step is missing
 
 One command shows where a film stands and what to run next:
@@ -53,6 +58,7 @@ $ node scripts/step.mjs my-topic
 ○ 設計図
 ○ 初めて見る人の確かめ
 ○ 原稿の推敲
+○ 画像
 × 声の了承（利用者）
 ...
 足りない物: 声の了承（利用者）: 了承の後に、声か速さかエンジンが変わった
@@ -61,6 +67,7 @@ $ node scripts/step.mjs my-topic
 The render stops with the same kind of message in these cases:
 
 - You have not chosen the title card or the voice, or they changed after you chose. A new version of the speech engine counts as a change.
+- A picture was not approved by you, or its source, author, license or required credit is missing.
 - The voice no longer matches the captions, or a scene or the film runs too long.
 - The script, the voice or the drawing changed after the frames were checked.
 

@@ -4,7 +4,7 @@
 
 ## 言葉
 
-- README.md・SKILL.md・licenses.md は英語を正本にする。README.ja.md は README.md の訳で、英語を変えたら同じ変更で直す。
+- README.md・SKILL.md・licenses.md・pictures.md は英語を正本にする。README.ja.md は README.md の訳で、英語を変えたら同じ変更で直す。
 - プロンプト（`references/*-prompt.md`）・設計図の形・道具の表示は日本語。日本語の字数を数える決まりなので、英語に訳さない。
 - コミットの文は日本語。コードの識別子は英語。
 
@@ -17,6 +17,7 @@
 | 見本（`src/films/sample/`） | `gate.mjs` の `SAMPLE`（値は `npm test` が言う）、README の `docs/sample.gif` |
 | SKILL.md・プロンプト・README の命令 | `node …` の形で丸ごと書く。`npm test` が、書いてあるとおりに流す |
 | 声の原稿の決まり | `polish-prompt.md`、`design-prompt.md` の「声の書き方」、`check-design.mjs`（機械で確かに見分けられる物だけ）、`design-format.md` |
+| 画像の決まり | `pictures.md`、`design-format.md`、`check-design.mjs` の `checkImages`、`gate.mjs` の `checkImages`、`src/parts/Photo.tsx`、`Probe.tsx` の `uncredited` |
 | 設計図の項目 | `design-format.md`、`src/parts/timeline.ts`、見本の `design.json` |
 | 版 | `plugin.json` と `marketplace.json` の両方 |
 | 利用条件 | 公式の文書を開いて確かめ、`licenses.md` の日付も直す |

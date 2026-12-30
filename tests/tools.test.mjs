@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { checker, design, engine, node, run, sample, whole, work } from "./helpers.mjs";
+import { checker, design, engine, node, picture, run, sample, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
@@ -32,7 +32,20 @@ const speak =
     d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, x) => sum + x.duration_sec, 0) * 10) / 10;
   };
 
+const pictured = (more) => (d) => (d.images = [picture(more)]);
+
 const BROKEN = {
+  画像の出どころが無い: [pictured({ page: "" }), "画像「hall」: page"],
+  画像の作者が無い: [pictured({ author: "" }), "画像「hall」: author が無い"],
+  画像のライセンスが無い: [pictured({ license: undefined }), "画像「hall」: license が無い"],
+  画像の条件が分からない: [pictured({ license: "不明" }), "条件が分からない画像は使わない"],
+  要る表示が無い: [pictured({ credit: null }), "credit（画面に出す出どころ）が無い"],
+  表示に作者が無い: [pictured({ credit: "CC BY 4.0" }), "credit に作者"],
+  表示にライセンスが無い: [pictured({ credit: "見本の作者" }), "credit にライセンス"],
+  私人かもしれない人物: [pictured({ kind: "人物" }), "public_role"],
+  画像を使う場面が無い: [pictured({ scene_ids: [99] }), "使う場面が無い"],
+  画像の場所がフォルダの外: [pictured({ file: "images/demo/../x.png" }), "file「images/demo/../x.png」"],
+  表示が長すぎる: [pictured({ credit: `見本の作者 / CC BY 4.0 / ${"あ".repeat(50)}` }), "60字まで"],
   声に括弧書き: [speak("取り置き（先に頼むこと）は、誰でも使えます。"), "s02-1 の声に括弧書きがある"],
   "漢字の後の、言い換えの括弧": [speak("取り置きの期限（リミット）は、その日の閉館です。"), "s02-1 の声に括弧書きがある"],
   "読みの文に、読み仮名の括弧": [speak("本棚の外（そと）に、取り置きの本を並べます。"), "s02-1 の声に括弧書きがある"],
@@ -111,6 +124,17 @@ test("見る人の欄が無い前の設計図は、知らせるだけで通す",
   const path = join(work, "old.json");
   writeFileSync(path, JSON.stringify(d));
   for (const [tool, ...more] of [["print-design.mjs"], ["viewer-copy.mjs", join(work, "old-seen.json")]]) assert.equal((await run(tool, path, ...more)).code, 0, tool);
+});
+
+test("欄のそろった画像は通り、表示の要らない物と、確かめる条件を見分ける", async () => {
+  const d = whole();
+  d.images = [picture({ license: "CC BY-ND 4.0", credit: "見本の作者 / CC BY-ND 4.0" }), picture({ id: "own", file: "images/demo/own.png", license: "自作", page: undefined, credit: null }), picture({ id: "old", file: "images/demo/old.jpg", license: "Public Domain", credit: null })];
+  const { code, out } = await check(d);
+  assert.equal(code, 0, out);
+  assert.match(out, /知らせ.*「hall」の条件に ND/);
+  const path = join(work, "pictured.json");
+  writeFileSync(path, JSON.stringify(d));
+  assert.match((await run("print-design.mjs", path)).out, /画像 hall: 架空の図書館[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
 });
 
 test("推敲した原稿は、声の文だけを設計図に戻す", async () => {

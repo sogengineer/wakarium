@@ -43,6 +43,11 @@ const LONG_NUMBER = 5;
 const NUMBER_ROW = /(?:(?:\d{2,}(?:\.\d+)?|\d\.\d+)(?![年月日時代])[^\d、・/,]{0,4}[、・/,]\s*[^\d、・/,]{0,6}){2,}(?:\d{2,}|\d\.\d)/;
 const LINKS = ["だから", "でも", "たとえば", "すると", "次に"];
 const EXAMPLE = "例";
+const KINDS = ["人物", "場所", "作品", "製品", "ロゴ", "その他"];
+/** 出どころを画面に出さなくてよいと、はっきり言える条件だけ */
+const FREE = /^(?:CC0|Public Domain|パブリックドメイン|自作)/i;
+/** 画面の下の隅に、1行で入る長さ */
+const CREDIT = 60;
 const beside = (design, name) => {
   const path = join(dirname(design), name);
   return existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -158,6 +163,34 @@ const checkScene = (say, s, before, ids, { pace, facts, banned }) => {
   for (const w of banned) if (shown.includes(w)) say(`使わない言葉「${w}」`);
 };
 
+const checkImage = (say, p, ids) => {
+  const own = p.license?.startsWith("自作");
+  for (const key of ["id", "name", "shows", "file", "author", "license"]) if (typeof p[key] !== "string" || !p[key].trim()) say(`${key} が無い`);
+  if (!KINDS.includes(p.kind)) say(`kind「${p.kind}」（${KINDS.join("・")}）`);
+  if (p.kind === "人物" && !p.public_role) say("人物なのに public_role（どういう公の人か）が無い。私人の画像は使わない");
+  if (!/^images\/[\w-]+\/[\w-]+\.(?:png|jpe?g|webp)$/.test(p.file ?? "")) say(`file「${p.file}」（images/<動画の名前>/<英数字>.png・jpg・webp）`);
+  if (!(Number.isInteger(p.bytes) && p.bytes > 0)) say("bytes（ファイルの大きさ）が無い");
+  if (!own && !/^https?:\/\/\S+$/.test(p.page ?? "")) say("page（出どころのページ）が無い");
+  if (/不明|未確認|unknown/i.test(p.license ?? "")) say(`条件が分からない画像は使わない「${p.license}」`);
+  if (!p.credit && !FREE.test(p.license ?? "")) say("credit（画面に出す出どころ）が無い");
+  if (p.credit && !p.credit.includes(p.author)) say(`credit に作者「${p.author}」が無い`);
+  if (p.credit && /^CC/.test(p.license ?? "") && !p.credit.includes(p.license)) say(`credit にライセンス「${p.license}」が無い`);
+  if (!p.scene_ids?.length || p.scene_ids.some((id) => !ids.has(id))) say("scene_ids に、使う場面が無い");
+};
+
+const checkImages = (say, { images = [], scenes }) => {
+  const ids = new Set(scenes.map((s) => s.scene_id));
+  for (const p of images) checkImage((what) => say(`「${p.id}」: ${what}`), p, ids);
+  for (const key of ["id", "file"]) if (new Set(images.map((p) => p[key])).size !== images.length) say(`${key} が同じ画像がある`);
+  for (const id of ids) {
+    const line = images
+      .filter((p) => p.credit && p.scene_ids?.includes(id))
+      .map((p) => p.credit)
+      .join("　");
+    if (len(line) > CREDIT) say(`場面${id} の出どころが合わせて${len(line)}字（${CREDIT}字まで）`);
+  }
+};
+
 const checkAudience = (say, { meta: { audience }, audit }) => {
   if (!audience) return;
   if (!audience.who || !Array.isArray(audience.knows) || !audience.after) say("meta.audience に who・knows（言葉の並び）・after のどれかが無い");
@@ -207,10 +240,12 @@ for (const path of designs) {
     checkTitle((what) => out.push(`題: ${what}`), d);
     if (!opt.short) checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
     checkWhole((what) => out.push(`全体: ${what}`), d);
+    checkImages((what) => out.push(`画像${what}`), d);
     checkAudience((what) => out.push(`見る人: ${what}`), d);
   }
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
+  for (const p of d.images ?? []) for (const [w] of (p.license ?? "").matchAll(/\b(?:NC|ND|SA)\b/g)) console.log(`  知らせ（外れに数えない） 画像「${p.id}」の条件に ${w} がある。この動画の使い方に合うか確かめ、合わなければ使わない`);
   if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;
