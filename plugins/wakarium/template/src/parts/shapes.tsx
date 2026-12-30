@@ -1,5 +1,6 @@
 import type { CSSProperties, FC, ReactNode } from "react";
 import { arrowHead } from "./geometry";
+import { type Crop, Photo } from "./Photo";
 import { C, SHADOW, SIZE } from "./theme";
 
 type Placed = { style?: CSSProperties };
@@ -34,13 +35,18 @@ export const Tag: FC<{ kind: "person" | "main" | "bad" | "other" | "plain"; chil
   return <span style={{ display: "inline-block", fontSize: SIZE.figure, fontWeight: 700, lineHeight: "52px", borderRadius: 12, padding: "0 18px", whiteSpace: "nowrap", ...look }}>{children}</span>;
 };
 
-export const Person: FC<Centered & { color?: string }> = ({ size = 168, name, color = C.person, ...rest }) => (
+/** photo を渡すと、印の代わりに、その人の画像を丸く出す。同じ人は、出るたびに同じ画像にする */
+export const Person: FC<Centered & { color?: string; photo?: { id: string; crop: Crop } }> = ({ size = 168, name, color = C.person, photo, ...rest }) => (
   <Round size={size} name={name} {...rest}>
-    <svg width={size} height={size} viewBox="0 0 24 24">
-      <circle cx={12} cy={12} r={12} fill={color} />
-      <circle cx={12} cy={9.2} r={3.7} fill={C.ink} />
-      <path d="M4.9 19.4a7.4 7.4 0 0 1 14.2 0 12 12 0 0 1-14.2 0z" fill={C.ink} />
-    </svg>
+    {photo ? (
+      <Photo id={photo.id} x={0} y={0} w={size} h={size} crop={photo.crop} round />
+    ) : (
+      <svg width={size} height={size} viewBox="0 0 24 24">
+        <circle cx={12} cy={12} r={12} fill={color} />
+        <circle cx={12} cy={9.2} r={3.7} fill={C.ink} />
+        <path d="M4.9 19.4a7.4 7.4 0 0 1 14.2 0 12 12 0 0 1-14.2 0z" fill={C.ink} />
+      </svg>
+    )}
   </Round>
 );
 

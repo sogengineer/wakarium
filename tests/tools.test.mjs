@@ -144,7 +144,12 @@ test("欄のそろった画像は通り、表示の要らない物と、確か�
   assert.match(out, /知らせ.*「hall」の条件に ND/);
   const path = join(work, "pictured.json");
   writeFileSync(path, JSON.stringify(d));
-  assert.match((await run("print-design.ts", path)).out, /画像 hall: 架空の図書館[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
+  assert.match((await run("print-design.ts", path)).out, /画像 hall: 架空の図書館[\s\S]*名前が出るのに使わない場面: 無し[\s\S]*作者: 見本の作者[\s\S]*images\/demo\/hall\.png/);
+  const named = JSON.parse(readFileSync(path, "utf8"));
+  const other = named.scenes.find((s) => !named.images[0].scene_ids.includes(s.scene_id));
+  other.narration += "架空の図書館です。";
+  writeFileSync(path, JSON.stringify(named));
+  assert.match((await run("print-design.ts", path)).out, new RegExp(`名前が出るのに使わない場面: ${other.scene_id}\\n`));
 });
 
 test("推敲した原稿は、声の文だけを設計図に戻す", async () => {

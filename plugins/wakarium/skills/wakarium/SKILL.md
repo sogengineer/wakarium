@@ -79,6 +79,7 @@ Then settle the rest. Ask only what the conversation has not already answered, a
 | What is it about, and what is out of scope? | Keeps it to three points |
 | What for: which questions must the viewer be able to answer afterwards? | These become the pass criteria in step 4 |
 | How long? Write it as a range in `meta.target_sec`, such as `[110, 130]` | About 5 seconds per scene, so 2 minutes is about 24 scenes. Under about 50 seconds the fixed order does not fit; over 220 seconds the checker refuses |
+| When the source is an article or a post: did the user write it, and does the narration speak as them ("I")? If so, may their icon from that page stand for "I"? | The film can show the real narrator instead of a plain figure. If someone else wrote it, narrate as a presenter and leave the icon out |
 | Which words: the product name as spoken, plain wording for hard terms, words to avoid | The voice and the screen must agree |
 
 Also ask whether the video is for a company, because Remotion is paid above a certain company size (see licenses.md).
@@ -91,6 +92,7 @@ Make the project folder with `node <root>/tools/new-project.ts <new folder>`, wh
 - もう知っていること（説明しない言葉を「、」で並べる。意味の幅がある言葉には、範囲を括弧で短く）:
 - 見た後にできるようになってほしいこと:
 - 長さ:
+- 語り手（筆者本人の「私」か、紹介役か。本人なら、アイコンを使うか）:
 - 扱わないこと:
 - 全体の地図（流れなら3〜5つの点の名前、仕組みなら登場する物）:
 
@@ -172,11 +174,11 @@ Show the user the title and the `print-design.ts` output before going on. Changi
 
 ### 6. Find pictures for proper names
 
-If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture whose license allows it. Read [pictures.md](references/pictures.md) first. Skip this step when no name needs one.
+If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture whose license allows it. If the user narrates their own article, also look for their icon there. Read [pictures.md](references/pictures.md) first. Skip this step when neither applies.
 
-1. Pick the names and scenes, find the pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
+1. Pick the names and every scene that names them, find the pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
 2. Run `node scripts/check-design.ts --fill src/films/<name>/design.json`.
-3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
+3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. First settle every scene it lists under 「名前が出るのに使わない場面」: use the picture there too, or say why not. With the list, name the people, places and products in the narration that have no picture, and why, so that the user can point to one you missed. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
 4. Only then download the files to `public/images/<name>/`. Do not send the user's name, project or address to the site.
 
 If the user says no or cannot answer, download nothing. If you found no usable picture, there is nothing to approve. In both cases use a card with the name or your own drawing instead, and say so when you hand over. Move a list the user did not approve from `images` to `src/films/<name>/pictures-not-used.json`.
