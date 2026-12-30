@@ -2,18 +2,20 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timeline } from "../src/parts/timeline.ts";
+import type { Design, Manifest } from "./design.ts";
 
 export const FPS = 30;
 /** 計算より1コマか2コマ長いだけの場面で、声を作り直させない */
 export const SCENE_SEC = { least: 3, most: 8.1 };
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const stop = (why, code = 2) => {
+/** never を書いた型を付けないと、呼んだ先で型が絞られない */
+export const stop: (why: string, code?: number) => never = (why, code = 2) => {
   console.error(why);
   process.exit(code);
 };
 
-export const paths = (film) => {
+export const paths = (film: string) => {
   const src = join(root, "src/films", film);
   const voice = join(root, "public/voice", film);
   return {
@@ -33,12 +35,12 @@ export const paths = (film) => {
   };
 };
 
-export const readJson = (path) => {
+export const readJson = <T>(path: string): T => {
   if (!existsSync(path)) stop(`${path} が無い`);
   return JSON.parse(readFileSync(path, "utf8"));
 };
 
-export const filesIn = (dir) =>
+export const filesIn = (dir: string) =>
   existsSync(dir)
     ? readdirSync(dir, { recursive: true, withFileTypes: true })
         .filter((e) => e.isFile())
@@ -46,10 +48,10 @@ export const filesIn = (dir) =>
         .sort()
     : [];
 
-export const scenesOf = (film) => timeline(readJson(paths(film).design), readJson(paths(film).manifest), FPS);
+export const scenesOf = (film: string) => timeline(readJson<Design>(paths(film).design), readJson<Manifest>(paths(film).manifest), FPS);
 
 /** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
-export const writeEntry = (film) => {
+export const writeEntry = (film: string) => {
   const { entry, tsconfig } = paths(film);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(

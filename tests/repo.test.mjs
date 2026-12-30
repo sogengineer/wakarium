@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -48,6 +49,11 @@ test("道具の構文が正しい", () => {
     const r = spawnSync(process.execPath, ["--check", path], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
   }
+  /** node --check は型を消さずに読むので、.ts には使えない。動かすときと同じく、型を消してから確かめる */
+  for (const path of files.filter((f) => /\/(scripts|tools)\/[^/]+\.ts$/.test(f))) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: stripTypeScriptTypes(read(path)), encoding: "utf8" });
+    assert.equal(r.status, 0, `${path}\n${r.stderr}`);
+  }
 });
 
 test("手元の場所・メールアドレス・音や動画のファイルを入れない", () => {
@@ -61,16 +67,21 @@ test("手元の場所・メールアドレス・音や動画のファイルを�
 });
 
 const modules = process.env.TEMPLATE_NODE_MODULES ?? join(plugin, "template/node_modules");
-const uninstalled = !existsSync(join(modules, "typescript")) && "土台の npm install をしていない";
-test("土台の型が正しい", { skip: uninstalled }, () => {
+const uninstalled = !existsSync(join(modules, "typescript")) && "土台の pnpm install をしていない";
+test("土台と道具の型が正しい", { skip: uninstalled }, () => {
   const work = mkdtempSync(join(tmpdir(), "wakarium-types-"));
   try {
-    cpSync(join(plugin, "template"), work, { recursive: true, filter: (path) => !path.split("/").includes("node_modules") });
-    symlinkSync(modules, join(work, "node_modules"));
-    const voice = spawnSync(process.execPath, [join(plugin, "tools/voice.mjs"), "make", "--silent", "--design", join(work, "src/films/sample/design.json"), "--out", join(work, "public/voice/sample")], { encoding: "utf8" });
+    /** 道具は部品を持たず、隣の土台の部品の型を借りるので、同じ並びで写す */
+    const [template, tools] = [join(work, "template"), join(work, "tools")];
+    cpSync(join(plugin, "template"), template, { recursive: true, filter: (path) => !path.split("/").includes("node_modules") });
+    cpSync(join(plugin, "tools"), tools, { recursive: true });
+    symlinkSync(modules, join(template, "node_modules"));
+    const voice = spawnSync(process.execPath, [join(plugin, "tools/voice.ts"), "make", "--silent", "--design", join(template, "src/films/sample/design.json"), "--out", join(template, "public/voice/sample")], { encoding: "utf8" });
     assert.equal(voice.status, 0, voice.stderr);
-    const tsc = spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "-p", work], { encoding: "utf8" });
-    assert.equal(tsc.status, 0, tsc.stdout);
+    for (const project of [template, tools]) {
+      const tsc = spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "-p", project], { encoding: "utf8" });
+      assert.equal(tsc.status, 0, tsc.stdout);
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

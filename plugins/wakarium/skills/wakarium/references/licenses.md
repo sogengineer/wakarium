@@ -14,4 +14,4 @@ Checked against the primary sources on 2026-12-29. Terms change, so open the lin
 | yomiyasu (optional, not included) | MIT. A separate skill by another author, checked on 2026-12-30 | Nothing. This skill only calls it when it is already installed | [LICENSE](https://github.com/nanaism/yomiyasu/blob/main/LICENSE) |
 | Noto Sans JP | SIL Open Font License 1.1. The license does not extend to documents made with the font | Install it, and put it first in `FONT` in `src/parts/theme.ts` | [OFL.txt](https://github.com/google/fonts/blob/main/ofl/notosansjp/OFL.txt) |
 
-This repository contains no voice, font, audio or Remotion code. `npm install` downloads Remotion under its own license.
+This repository contains no voice, font, audio or Remotion code. `pnpm install` downloads Remotion under its own license.

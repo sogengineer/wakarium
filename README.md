@@ -54,7 +54,7 @@ When a person, place or product is easier to follow when seen, the skill looks f
 One command shows where a film stands and what to run next:
 
 ```text
-$ node scripts/step.mjs my-topic
+$ node scripts/step.ts my-topic
 ○ 設計図
 ○ 初めて見る人の確かめ
 ○ 原稿の推敲
@@ -93,8 +93,9 @@ claude plugin install wakarium@wakarium
 You also need:
 
 - Node.js 22.18 or later, and `ffmpeg`.
+- pnpm. `corepack enable pnpm` installs it, or `npm install -g pnpm` if your Node.js comes without Corepack (25 and later).
 - A speech engine that has the same HTTP API as VOICEVOX. The skill was tried with [AivisSpeech](https://aivis-project.com/).
-- An internet connection the first time, because `npm install` downloads Remotion, and Remotion needs its own browser. The skill asks before downloading the browser.
+- An internet connection the first time, because `pnpm install` downloads Remotion, and Remotion needs its own browser. The skill asks before downloading the browser.
 
 ## Use it
 
@@ -108,11 +109,11 @@ To render the sample yourself, without a speech engine:
 
 ```sh
 git clone https://github.com/sogengineer/wakarium.git
-node wakarium/plugins/wakarium/tools/new-project.mjs my-video
+node wakarium/plugins/wakarium/tools/new-project.ts my-video
 cd my-video
-npm install
-npx remotion browser ensure
-node scripts/render.mjs sample
+pnpm install
+pnpm exec remotion browser ensure
+node scripts/render.ts sample
 ```
 
 ## Limits
@@ -134,4 +135,4 @@ The skill is under the [MIT License](LICENSE). What it uses has its own terms:
 
 ## Develop
 
-`npm test` runs the tests. The type check needs `npm install` in `plugins/wakarium/template` and is skipped without it. The rules for changes are in [AGENTS.md](AGENTS.md) (Japanese).
+`pnpm test` runs the tests. The type check needs `pnpm install` in `plugins/wakarium/template` and is skipped without it. The rules for changes are in [AGENTS.md](AGENTS.md) (Japanese).

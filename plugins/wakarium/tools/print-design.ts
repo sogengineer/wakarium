@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
+import type { Design } from "../template/scripts/design.ts";
 
-const ROLE = { title: "タイトル", about: "何の動画か", overview: "概要", example: "具体例", summary: "まとめ" };
+const ROLE: Record<string, string> = { title: "タイトル", about: "何の動画か", overview: "概要", example: "具体例", summary: "まとめ" };
 const [path, mode = "talk"] = process.argv.slice(2);
 if (!path) {
-  console.error("使い方: node print-design.mjs <設計図> [talk|full]");
+  console.error("使い方: node print-design.ts <設計図> [talk|full]");
   process.exit(2);
 }
-const d = JSON.parse(readFileSync(path, "utf8"));
+const d: Design = JSON.parse(readFileSync(path, "utf8"));
 console.log(`# ${d.meta.title}（${d.meta.total_duration_sec}秒）`);
 const { audience } = d.meta;
 if (audience) console.log(`見る人: ${audience.who}\nもう知っている言葉: ${audience.knows.join("、") || "無し"}\n見た後にできること: ${audience.after}`);
@@ -32,5 +33,5 @@ if (mode !== "full") {
   for (const o of d.audit.title_options ?? []) console.log(`\n題の案${o.chosen ? "（選んだ）" : ""}: ${o.title}\n  内容: ${o.content}\n  分かる: ${o.clear}\n  見たい: ${o.draw}`);
   for (const q of d.audit.questions) console.log(`\n問い: ${q.question}\n  答え: ${q.answer}（場面 ${q.scene_ids.join("・")}）`);
   console.log(`\n言葉: ${d.audit.terms.map((t) => `${t.term}(${t.scene_id})`).join("、") || "無し"}`);
-  for (const k of ["missing_facts", "conflicts"]) for (const v of d.audit[k] ?? []) console.log(`${k}: ${v}`);
+  for (const k of ["missing_facts", "conflicts"] as const) for (const v of d.audit[k] ?? []) console.log(`${k}: ${v}`);
 }

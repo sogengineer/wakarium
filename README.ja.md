@@ -54,7 +54,7 @@ flowchart TD
 いまどこまで済み、次に何を流せばよいかは、1つの命令で分かります。
 
 ```text
-$ node scripts/step.mjs my-topic
+$ node scripts/step.ts my-topic
 ○ 設計図
 ○ 初めて見る人の確かめ
 ○ 原稿の推敲
@@ -93,8 +93,9 @@ claude plugin install wakarium@wakarium
 ほかに、次の物が要ります。
 
 - Node.js 22.18 以上と `ffmpeg`。
+- pnpm。`corepack enable pnpm` で入ります。Corepack の付かない Node.js（25以降）なら `npm install -g pnpm` で入れます。
 - VOICEVOX と同じ形の HTTP API を持つ音声合成エンジン。試したのは [AivisSpeech](https://aivis-project.com/) です。
-- 初めて使うときのインターネット接続。`npm install` が Remotion をダウンロードします。Remotion には専用のブラウザも要り、スキルはダウンロードの前に聞きます。
+- 初めて使うときのインターネット接続。`pnpm install` が Remotion をダウンロードします。Remotion には専用のブラウザも要り、スキルはダウンロードの前に聞きます。
 
 ## 使い方
 
@@ -108,11 +109,11 @@ Claude Code に頼みます。
 
 ```sh
 git clone https://github.com/sogengineer/wakarium.git
-node wakarium/plugins/wakarium/tools/new-project.mjs my-video
+node wakarium/plugins/wakarium/tools/new-project.ts my-video
 cd my-video
-npm install
-npx remotion browser ensure
-node scripts/render.mjs sample
+pnpm install
+pnpm exec remotion browser ensure
+node scripts/render.ts sample
 ```
 
 ## 制限
@@ -134,4 +135,4 @@ node scripts/render.mjs sample
 
 ## 直すとき
 
-`npm test` で試験が回ります。型の検査には `plugins/wakarium/template` での `npm install` が要り、していなければ飛ばします。直すときの決まりは [AGENTS.md](AGENTS.md) にあります。
+`pnpm test` で試験が回ります。型の検査には `plugins/wakarium/template` での `pnpm install` が要り、していなければ飛ばします。直すときの決まりは [AGENTS.md](AGENTS.md) にあります。

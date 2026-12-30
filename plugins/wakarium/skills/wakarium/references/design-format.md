@@ -1,6 +1,6 @@
 # 設計図（design.json）の形
 
-設計図は、声・画面の文字・絵の動きを、場面ごとに書いた1つの JSON。`check-design.mjs` が照らし、`voice.mjs` が声を作り、Remotion の部品がそのまま読む。動く見本は `src/films/sample/`（短い抜き出しなので、役はそろっていない）。
+設計図は、声・画面の文字・絵の動きを、場面ごとに書いた1つの JSON。`check-design.ts` が照らし、`voice.ts` が声を作り、Remotion の部品がそのまま読む。動く見本は `src/films/sample/`（短い抜き出しなので、役はそろっていない）。
 
 ```json
 {
@@ -82,14 +82,14 @@
 | `line_id` | `s`＋2桁の場面の番号＋`-`＋文の番号。どれにも `cues` が1つ以上 |
 | `elements` | 6つまで |
 | `target_sec` | 頼まれた長さの下と上（秒）。見積もりの合計は前後5%まで外れてよい。声を作った後の長さは、余りなしで収める |
-| `meta.voice` | `voice.mjs pace` が書く（声の番号・速さ・エンジンと、1秒に話す拍の数）。手で書かない |
+| `meta.voice` | `voice.ts pace` が書く（声の番号・速さ・エンジンと、1秒に話す拍の数）。手で書かない |
 | 指す先 | 声・見出し・補足に「〜側」「こちら」「そちら」「あちら」「向こう」を使わない（「内側」のような向きはよい）。「これ」「それ」「あれ」は知らせだけ |
 | `duration_sec` | `speech` の拍の数 ÷ 1秒に話す拍の数（測る前は 8）＋ 0.28 ×（文の数 − 1）＋ 0.7 を、小数1桁に丸める。拍は、漢字1.8・句読点3・数字2・かぎかっこと小さいかな0・ほか1。3〜8秒 |
 | `total_duration_sec` | 全場面の合計。220秒まで |
 | `fact_ids` | 事実の表の番号か `例`。つなぎだけの場面は空 |
 | `audit` | `terms` は6つまでで、最後の2場面に無い。`questions` のどれにも、答える場面がある |
 
-`duration_sec`・`total_duration_sec`・`narration` は、`check-design.mjs --fill` が計算して書き込む。
+`duration_sec`・`total_duration_sec`・`narration` は、`check-design.ts --fill` が計算して書き込む。
 
 `--short` を付けると、`role` ごとの場面の数と秒を見ない。見本や抜き出しのためで、人に渡す動画には使わない。
 

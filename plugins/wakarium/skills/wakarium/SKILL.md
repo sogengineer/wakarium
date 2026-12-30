@@ -17,14 +17,14 @@ The narration is Japanese, and so are the prompts and the tools' messages. Their
 
 | Thing | Use |
 |---|---|
-| `<root>/tools/new-project.mjs` | Copy the Remotion project to a new folder |
-| `scripts/step.mjs` (in the copied project) | **Start here every time.** Shows which steps are done, the first thing missing, and the command to run next |
-| `scripts/check-design.mjs` (in the copied project) | Count lengths, seconds, order and fact numbers. It also reads `facts.md` and `banned.txt` next to the plan. Exit code 0 means no findings. `--fill` first writes the values that follow from the captions (seconds, total, `narration`) into the file |
-| `<root>/tools/print-design.mjs` | Print the plan so a person can read it |
-| `<root>/tools/viewer-copy.mjs` | Copy the plan without the answers, for the viewer |
-| `<root>/tools/narration.mjs` with `take`, `compare` or `put` | Write the narration out for polishing, show it before and after, put only the narration back into the plan |
-| `<root>/tools/voice.mjs` with `list`, `try`, `pace`, `make` or `readings` | List voices, compare them, measure the chosen one, voice every line, print the readings. `make --silent` needs no engine |
-| `scripts/title.mjs`, `scripts/shots.mjs`, `scripts/render.mjs` (in the copied project) | Take the title card; take five frames per scene and find overflow and overlap; render the MP4 and check it |
+| `<root>/tools/new-project.ts` | Copy the Remotion project to a new folder |
+| `scripts/step.ts` (in the copied project) | **Start here every time.** Shows which steps are done, the first thing missing, and the command to run next |
+| `scripts/check-design.ts` (in the copied project) | Count lengths, seconds, order and fact numbers. It also reads `facts.md` and `banned.txt` next to the plan. Exit code 0 means no findings. `--fill` first writes the values that follow from the captions (seconds, total, `narration`) into the file |
+| `<root>/tools/print-design.ts` | Print the plan so a person can read it |
+| `<root>/tools/viewer-copy.ts` | Copy the plan without the answers, for the viewer |
+| `<root>/tools/narration.ts` with `take`, `compare` or `put` | Write the narration out for polishing, show it before and after, put only the narration back into the plan |
+| `<root>/tools/voice.ts` with `list`, `try`, `pace`, `make` or `readings` | List voices, compare them, measure the chosen one, voice every line, print the readings. `make --silent` needs no engine |
+| `scripts/title.ts`, `scripts/shots.ts`, `scripts/render.ts` (in the copied project) | Take the title card; take five frames per scene and find overflow and overlap; render the MP4 and check it |
 
 | Read this | When |
 |---|---|
@@ -36,7 +36,9 @@ The narration is Japanese, and so are the prompts and the tools' messages. Their
 | [references/licenses.md](references/licenses.md) | Step 1 (the Remotion row only), step 7 (voice), step 10 (hand-over) |
 | [references/build-prompt.md](references/build-prompt.md) | Step 8 |
 
-Needs Node.js 22.18 or later and `ffmpeg`. Steps 1 to 6 need only Node.js, so do not install anything or start an engine before step 7.
+Needs Node.js 22.18 or later, pnpm (`corepack enable pnpm` installs it, or `npm install -g pnpm` where Corepack is missing) and `ffmpeg`. Steps 1 to 6 need only Node.js, so do not install anything or start an engine before step 7.
+
+A project that has `scripts/step.mjs` was made by an earlier version. For the commands that run inside that project, read `.ts` as `.mjs` and pnpm as npm. The tools in `<root>/tools` are still `.ts`.
 
 ## The gate
 
@@ -69,7 +71,7 @@ Then settle the rest. Ask only what the conversation has not already answered, a
 
 Also ask whether the video is for a company, because Remotion is paid above a certain company size (see licenses.md).
 
-Make the project folder with `node <root>/tools/new-project.mjs <new folder>`, where the user wants the work kept (outside any repository the video is about). From here on, paths start in that folder. Choose a film name (letters, digits, hyphens) and write `src/films/<name>/brief.md` in Japanese. If there are words to avoid, also write them one per line in `src/films/<name>/banned.txt`. If the project has a glossary, take the words it tells people not to use from there. The checker and the polisher both use this file.
+Make the project folder with `node <root>/tools/new-project.ts <new folder>`, where the user wants the work kept (outside any repository the video is about). From here on, paths start in that folder. Choose a film name (letters, digits, hyphens) and write `src/films/<name>/brief.md` in Japanese. If there are words to avoid, also write them one per line in `src/films/<name>/banned.txt`. If the project has a glossary, take the words it tells people not to use from there. The checker and the polisher both use this file.
 
 ```markdown
 # 題材: <1行>
@@ -115,17 +117,17 @@ Write `src/films/<name>/facts.md`. The video may only say what is in this table,
 
 Give [design-prompt.md](references/design-prompt.md) to a fresh agent with its placeholders filled in (or follow it yourself if you cannot start agents). It writes `design.json` in a fixed order: a title card, what the video is about, an overview with a map of the whole, one example followed across that map, and a recap. Viewers who meet the example first cannot tell what it is an example of.
 
-Run `node scripts/check-design.mjs --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.mjs src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand.
+Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. Then run `node <root>/tools/print-design.ts src/films/<name>/design.json` and read it top to bottom yourself, since the checker counts but does not understand.
 
 **Done when** the checker reports 0 findings and the title meets all three conditions: it says what the video is about, someone in the chosen audience who is new to the topic understands it, and it makes them want to watch.
 
 ### 4. Test it on a first-time viewer
 
-Send [viewer-prompt.md](references/viewer-prompt.md) to a new agent that has not seen the brief or the facts: **the title alone first**, then the script made by `node <root>/tools/viewer-copy.mjs src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
+Send [viewer-prompt.md](references/viewer-prompt.md) to a new agent that has not seen the brief or the facts: **the title alone first**, then the script made by `node <root>/tools/viewer-copy.ts src/films/<name>/design.json <viewer.json>`. The agent plays the viewer you chose, seeing this topic for the first time, not a person who knows nothing. It reports what it could not follow and also explanations it did not need. Someone who has read the brief fills gaps without noticing, so neither you nor the writer can play this part.
 
 Compare the answers with 「答えに必ず入る点」 and the pass table in that file. Return the failures to the writer, fix, and rerun the checker. If the title, `meta.audience`, a scene's `role`, or a scene's `message` changed, test again with another new agent. Rewording alone needs no retest. Stop after the second viewer: give the user the points still missed instead of testing forever.
 
-Write what the viewer could answer to a file, then `node scripts/step.mjs <name> done viewer <words.txt>`.
+Write what the viewer could answer to a file, then `node scripts/step.ts <name> done viewer <words.txt>`.
 
 Agents tend to open the whole script at once although the prompt asks for one scene at a time, so trust the answers after viewing more than the per-scene notes.
 
@@ -135,43 +137,43 @@ Agents tend to open the whole script at once although the prompt asks for one sc
 
 The plan was written to be correct. This step makes it easy to hear. Only the wording of the narration may change: facts, numbers, names, negations, conditions and the order of scenes stay. The title is not polished, because the viewer has already tested it.
 
-1. Write the narration out: `node <root>/tools/narration.mjs take src/films/<name>/design.json <narration.json>`. Keep this file in the project folder.
+1. Write the narration out: `node <root>/tools/narration.ts take src/films/<name>/design.json <narration.json>`. Keep this file in the project folder.
 2. Look for `yomiyasu` or `yomiyasu:yomiyasu` in your list of skills. It is a separate public skill for polishing Japanese. If it is missing, go on without it, and tell the user that only the spoken-script rules were applied. You may mention that [its README](https://github.com/nanaism/yomiyasu) explains how to install it, but do not install it yourself.
 3. Fill in [polish-prompt.md](references/polish-prompt.md) and give the part under the line to a new subagent running Sonnet (Agent tool, `subagent_type: "general-purpose"`, `model: "sonnet"`). It writes `<polished.json>`. If you cannot start agents, follow the prompt yourself and say so. For narration in another language, put 「無し」 for the skill; only the ideas behind the spoken-script rules apply.
-4. Compare before and after: `node <root>/tools/narration.mjs compare src/films/<name>/design.json <narration.json> <polished.json>`. Read every pair yourself against `facts.md`. Where a fact, number, name, negation, condition or the doer changed, put the old sentence back in `<polished.json>`. Do not leave this to the polisher, who has not seen the facts.
-5. Put it back: `node <root>/tools/narration.mjs put src/films/<name>/design.json <narration.json> <polished.json>`. It changes only `caption` and `speech`, and stops if the plan's sentences changed after step 1. Fix the `cues` it names, and add to the screen (`subtext` or `elements`) any detail the voice now leaves to the picture.
-6. Lengths have changed, so recompute the seconds: `node scripts/check-design.mjs --fill src/films/<name>/design.json`. Fix what it reports. It also refuses brackets, bullet marks, code and long numbers in the narration.
-7. Write what changed and what you put back to a file, then `node scripts/step.mjs <name> done polish <words.txt>`.
+4. Compare before and after: `node <root>/tools/narration.ts compare src/films/<name>/design.json <narration.json> <polished.json>`. Read every pair yourself against `facts.md`. Where a fact, number, name, negation, condition or the doer changed, put the old sentence back in `<polished.json>`. Do not leave this to the polisher, who has not seen the facts.
+5. Put it back: `node <root>/tools/narration.ts put src/films/<name>/design.json <narration.json> <polished.json>`. It changes only `caption` and `speech`, and stops if the plan's sentences changed after step 1. Fix the `cues` it names, and add to the screen (`subtext` or `elements`) any detail the voice now leaves to the picture.
+6. Lengths have changed, so recompute the seconds: `node scripts/check-design.ts --fill src/films/<name>/design.json`. Fix what it reports. It also refuses brackets, bullet marks, code and long numbers in the narration.
+7. Write what changed and what you put back to a file, then `node scripts/step.ts <name> done polish <words.txt>`.
 
 If a caption changes after this, reread that sentence by the rules in the prompt and record `done polish` again. A sentence that changes only in `speech`, to fix a reading, does not need it. Change `speech` alone only for that. To change what a sentence says, change `caption` first.
 
-Show the user the title and the `print-design.mjs` output before going on. Changing a sentence is cheap here and expensive after step 8.
+Show the user the title and the `print-design.ts` output before going on. Changing a sentence is cheap here and expensive after step 8.
 
-**Done when** the checker reports 0 findings, `step.mjs` shows the polish as done, and the user accepts the script.
+**Done when** the checker reports 0 findings, `step.ts` shows the polish as done, and the user accepts the script.
 
 ### 6. Find pictures for proper names
 
 If a person, place, building, work, product or organization would be easier to follow when seen, look for a picture whose license allows it. Read [pictures.md](references/pictures.md) first. Skip this step when no name needs one.
 
 1. Pick the names and scenes, find the pictures, and fill in `images` in the plan. Mention each picture in the `elements` of its scenes too. Do not download anything yet.
-2. Run `node scripts/check-design.mjs --fill src/films/<name>/design.json`. It refuses a picture without a source, author, license or required credit.
-3. Show the user the list that `print-design.mjs` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. Record their words: `node scripts/step.mjs <name> approve images <words.txt>`.
+2. Run `node scripts/check-design.ts --fill src/films/<name>/design.json`. It refuses a picture without a source, author, license or required credit.
+3. Show the user the list that `print-design.ts` prints: what each picture shows, source page, author, license, credit, scenes, file name and size. Record their words: `node scripts/step.ts <name> approve images <words.txt>`.
 4. Only then download the files to `public/images/<name>/`. Do not send the user's name, project or address to the site.
 
 If the user says no or cannot answer, download nothing. Move the list from `images` to `src/films/<name>/pictures-not-used.json`, use a card with the name or your own drawing instead, and say so when you hand over. If the list changes after approval, ask again.
 
-**Done when** `step.mjs` shows the pictures as done.
+**Done when** `step.ts` shows the pictures as done.
 
 ### 7. Choose and make the voice
 
 The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeech by default; set `TTS_URL` for another).
 
-1. `node <root>/tools/voice.mjs list`, then `node <root>/tools/voice.mjs try --design src/films/<name>/design.json --line s02-1 --speaker <ids> --out <folder>` with 2 or 3 ids separated by commas. Every voice reads the same line. Give the user the WAV files. **The user chooses by ear**; you cannot hear them. For another speed, run it again with `--speed 1.1` and let them hear that too.
+1. `node <root>/tools/voice.ts list`, then `node <root>/tools/voice.ts try --design src/films/<name>/design.json --line s02-1 --speaker <ids> --out <folder>` with 2 or 3 ids separated by commas. Every voice reads the same line. Give the user the WAV files. **The user chooses by ear**; you cannot hear them. For another speed, run it again with `--speed 1.1` and let them hear that too.
 2. Check the chosen voice's license (see licenses.md).
-3. Pass the WAV the user picked: `node <root>/tools/voice.mjs pace --design src/films/<name>/design.json --picked <picked.wav>`. This writes the voice, speed and engine of that WAV into the plan, and measures how fast it speaks. Every later command reads them from there. Rerun the checker with `--fill`, and change the length of what no longer fits (see below) before making any audio.
-4. Record the user's words: `node scripts/step.mjs <name> approve voice <words.txt>`.
-5. `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name>`. It stops if a scene is outside 3 to 8 seconds or the film is outside `meta.target_sec`. Change the length (see below), then remake only the changed lines: `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name> --only s02-1,s03-1`. After choosing another voice, remake every line.
-6. `node <root>/tools/voice.mjs readings --design src/films/<name>/design.json --out public/voice/<name>` prints every reading and marks characters with more than one (外 is soto or hoka). Compare each with the script. Fix a misreading by writing that word in kana in `speech`, then rerun the checker with `--fill` and remake that line with `--only`. When all are right, `node scripts/step.mjs <name> done readings <words.txt>`.
+3. Pass the WAV the user picked: `node <root>/tools/voice.ts pace --design src/films/<name>/design.json --picked <picked.wav>`. This writes the voice, speed and engine of that WAV into the plan, and measures how fast it speaks. Every later command reads them from there. Rerun the checker with `--fill`, and change the length of what no longer fits (see below) before making any audio.
+4. Record the user's words: `node scripts/step.ts <name> approve voice <words.txt>`.
+5. `node <root>/tools/voice.ts make --design src/films/<name>/design.json --out public/voice/<name>`. It stops if a scene is outside 3 to 8 seconds or the film is outside `meta.target_sec`. Change the length (see below), then remake only the changed lines: `node <root>/tools/voice.ts make --design src/films/<name>/design.json --out public/voice/<name> --only s02-1,s03-1`. After choosing another voice, remake every line.
+6. `node <root>/tools/voice.ts readings --design src/films/<name>/design.json --out public/voice/<name>` prints every reading and marks characters with more than one (外 is soto or hoka). Compare each with the script. Fix a misreading by writing that word in kana in `speech`, then rerun the checker with `--fill` and remake that line with `--only`. When all are right, `node scripts/step.ts <name> done readings <words.txt>`.
 
 **To change the length**, do it yourself; do not send it back to the polisher. Change `caption` and `speech` together.
 
@@ -185,21 +187,21 @@ Reread each new sentence against `facts.md` and the rules in polish-prompt.md: a
 
 If there is no engine yet, `make --silent` gives silent files of about the right length so that drawing can start. The render waits for the real voice.
 
-**Done when** `step.mjs` shows every voice step as done.
+**Done when** `step.ts` shows every voice step as done.
 
 ### 8. Draw it and look at every scene
 
-Run `npm install` in the project. Remotion also needs its own browser: ask the user before downloading it, then run `npx remotion browser ensure` in the project. The scripts never download it themselves.
+Run `pnpm install` in the project. Remotion also needs its own browser: ask the user before downloading it, then run `pnpm exec remotion browser ensure` in the project. The scripts never download it themselves.
 
-1. **Draw the title card first** and show it to the user before drawing anything else. Run `node scripts/title.mjs <name>`, send the image, and offer a second look if you have doubts. Record their words: `node scripts/step.mjs <name> approve title <words.txt>`. A new look chosen after the render means rendering again.
+1. **Draw the title card first** and show it to the user before drawing anything else. Run `node scripts/title.ts <name>`, send the image, and offer a second look if you have doubts. Record their words: `node scripts/step.ts <name> approve title <words.txt>`. A new look chosen after the render means rendering again.
 2. Give [build-prompt.md](references/build-prompt.md) to an agent, one per film.
-3. Run `node scripts/shots.mjs <name> <folder>`. It takes five frames of each scene, including the change from the scene before and three while things move.
+3. Run `node scripts/shots.ts <name> <folder>`. It takes five frames of each scene, including the change from the scene before and three while things move.
 4. Open the frames of **every** scene yourself, next to the narration. The script finds overflow, overlapping text, and lines or shapes over words. It does not see an arrow pointing the wrong way, or a picture that says something other than the voice.
-5. Write what you fixed, and why any finding stays, to a file, then `node scripts/step.mjs <name> done frames <words.txt>`.
+5. Write what you fixed, and why any finding stays, to a file, then `node scripts/step.ts <name> done frames <words.txt>`.
 
 Any later change to the plan, the voice or the drawing makes steps 3 to 5 due again.
 
-**Done when** picture and narration agree in every scene and `step.mjs` asks for the render.
+**Done when** picture and narration agree in every scene and `step.ts` asks for the render.
 
 ### 9. For a series, show the first film before making the rest
 
@@ -207,7 +209,7 @@ Finish one film and wait for the user's reaction. A wrong tone or style repeated
 
 ### 10. Render and hand over
 
-Run `node scripts/render.mjs <name>`. It writes `out/<name>.mp4` and `out/<name>.jpg` (the title card, usable as a thumbnail) and checks size, frame rate, sound track and length. `out/<name>.json` records which plan, voice and drawing the MP4 was made from. Run `node scripts/step.mjs <name>` once more just before handing over: it reports an MP4 that is older than its inputs.
+Run `node scripts/render.ts <name>`. It writes `out/<name>.mp4` and `out/<name>.jpg` (the title card, usable as a thumbnail) and checks size, frame rate, sound track and length. `out/<name>.json` records which plan, voice and drawing the MP4 was made from. Run `node scripts/step.ts <name>` once more just before handing over: it reports an MP4 that is older than its inputs.
 
 Tell the user:
 
@@ -217,4 +219,4 @@ Tell the user:
 - the viewer you assumed, if the user did not confirm one, and whether the narration was polished without yomiyasu
 - the voice name and license, and whether Remotion needs a paid license
 
-**Done when** `step.mjs` exits with 0 and the user has this list.
+**Done when** `step.ts` exits with 0 and the user has this list.

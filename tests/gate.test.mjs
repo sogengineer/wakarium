@@ -7,14 +7,14 @@ import { engine, extra, fakeRenderer, node, picture, run, sample, tools, whole, 
 import { plugin, repo } from "./plugin.mjs";
 
 const project = join(work, "gate");
-await run("new-project.mjs", project);
-const gate = await import(pathToFileURL(join(project, "scripts/gate.mjs")));
-const { paths, scenesOf, writeEntry } = await import(pathToFileURL(join(project, "scripts/film.mjs")));
+await run("new-project.ts", project);
+const gate = await import(pathToFileURL(join(project, "scripts/gate.ts")));
+const { paths, scenesOf, writeEntry } = await import(pathToFileURL(join(project, "scripts/film.ts")));
 const film = "demo";
 const at = paths(film);
 const script = (name, ...args) => node(join(project, "scripts", name), ...args);
-const step = (...args) => script("step.mjs", film, ...args);
-const render = () => script("render.mjs", film);
+const step = (...args) => script("step.ts", film, ...args);
+const render = () => script("render.ts", film);
 const edit = (path, change) => {
   const d = JSON.parse(readFileSync(path, "utf8"));
   change(d);
@@ -42,10 +42,10 @@ const fakeRender = () => {
 
 const pick = async (url, design, speaker = "7") => {
   const out = join(work, "tried");
-  await run("voice.mjs", "try", "--url", url, "--design", design, "--line", "s02-1", "--speaker", speaker, "--out", out);
-  return run("voice.mjs", "pace", "--url", url, "--design", design, "--picked", join(out, `voice-${speaker}-x1.wav`));
+  await run("voice.ts", "try", "--url", url, "--design", design, "--line", "s02-1", "--speaker", speaker, "--out", out);
+  return run("voice.ts", "pace", "--url", url, "--design", design, "--picked", join(out, `voice-${speaker}-x1.wav`));
 };
-const make = (url, ...more) => run("voice.mjs", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
+const make = (url, ...more) => run("voice.ts", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
 
 const finish = async (url) => {
   rmSync(at.images, { recursive: true, force: true });
@@ -209,7 +209,7 @@ test("前の版の数え方の速さが残る設計図には、測り直しだ�
     edit(at.design, (d) => (d.meta.voice = { ...d.meta.voice, beats_per_sec: undefined, chars_per_sec: 4 }));
     const { code, out } = await step();
     assert.equal(code, 1, out);
-    assert.match(out, /^次: voice\.mjs pace /m);
+    assert.match(out, /^次: voice\.ts pace /m);
     assert.equal(out.match(/^次: /gm).length, 1, out);
   }));
 
@@ -217,7 +217,7 @@ test("撮った後に、描くための束を一時フォルダに残さない",
   const temp = join(work, "temp");
   mkdirSync(temp);
   extra.env = { ...fakeRenderer(project), TMPDIR: temp };
-  const { code, out } = await script("title.mjs", "sample");
+  const { code, out } = await script("title.ts", "sample");
   extra.env = process.env;
   assert.equal(code, 0, out);
   assert.deepEqual(readdirSync(temp), []);
@@ -231,7 +231,7 @@ test("了承が無くても、コマを見る所までは進め、書き出し�
       delete p.voice;
     });
     extra.env = fakeRenderer(project);
-    const shot = await script("shots.mjs", film, join(work, "away"));
+    const shot = await script("shots.ts", film, join(work, "away"));
     extra.env = process.env;
     assert.equal(shot.code, 0, shot.out);
     assert.equal((await step("done", "frames", said("見た"))).code, 0);
@@ -254,7 +254,7 @@ test("切り替え中のコマでも、出どころの欠けは指摘に残し�
     await finish(url);
     const shoot = async (found) => {
       extra.env = { ...fakeRenderer(project), FAKE_FOUND: found };
-      const { out } = await script("shots.mjs", film, join(work, "enter"), "4");
+      const { out } = await script("shots.ts", film, join(work, "enter"), "4");
       extra.env = process.env;
       return out;
     };
@@ -271,7 +271,7 @@ test("自分の動画を sample と名付けても、了承は飛ばせない", 
     cpSync(at.src, src, { recursive: true });
     cpSync(at.voice, voice, { recursive: true });
     edit(paths("sample").progress, (p) => delete p.title);
-    const { code, out } = await script("render.mjs", "sample");
+    const { code, out } = await script("render.ts", "sample");
     renameSync(src, join(work, "mine-src"));
     renameSync(voice, join(work, "mine-voice"));
     renameSync(keepSrc, src);
@@ -280,8 +280,8 @@ test("自分の動画を sample と名付けても、了承は飛ばせない", 
     assert.match(out, /まだ題の1枚を見て選んでいない/);
   }));
 
-test("付属の見本の中身が、gate.mjs の控えと同じ", async () => {
-  const { code, out } = await script("step.mjs", "sample");
+test("付属の見本の中身が、gate.ts の控えと同じ", async () => {
+  const { code, out } = await script("step.ts", "sample");
   assert.equal(code, 0, `見本を変えたら、SAMPLE を ${gate.contentOf("sample")} に替える\n${out}`);
 });
 
@@ -321,7 +321,7 @@ for (const [name, pace, target, want] of [
         d.meta.target_sec = target;
         writeFileSync(path, JSON.stringify(d));
         await pick(url, path);
-        const { code, out } = await run("voice.mjs", "make", "--url", url, "--design", path, "--out", join(work, "length"));
+        const { code, out } = await run("voice.ts", "make", "--url", url, "--design", path, "--out", join(work, "length"));
         assert.equal(code, 1, out);
         assert.match(out, want);
         assert.match(out, /文の長さを直し（SKILL\.md の手順7）/);
@@ -335,7 +335,7 @@ test("声が長すぎれば、作った直後に、絵を描く前に止まる",
       const path = join(work, "slow.json");
       writeFileSync(path, JSON.stringify(whole()));
       await pick(url, path);
-      const { code, out } = await run("voice.mjs", "make", "--url", url, "--design", path, "--out", join(work, "slow"));
+      const { code, out } = await run("voice.ts", "make", "--url", url, "--design", path, "--out", join(work, "slow"));
       assert.equal(code, 1, out);
       assert.match(out, /3〜8秒の外）: s02-1/);
     },
@@ -350,8 +350,8 @@ test("読みが分かれる字のある文を知らせる", () =>
     writeFileSync(path, JSON.stringify(d));
     await pick(url, path);
     const to = ["--url", url, "--design", path, "--out", join(work, "doubt")];
-    await run("voice.mjs", "make", ...to);
-    assert.match((await run("voice.mjs", "readings", ...to)).out, /s03-1 .*\n.*\n {2}読みが分かれる字: 外・触/);
+    await run("voice.ts", "make", ...to);
+    assert.match((await run("voice.ts", "readings", ...to)).out, /s03-1 .*\n.*\n {2}読みが分かれる字: 外・触/);
   }));
 
 test("利用者の言葉が無い了承と、見せていない題の了承は記録しない", async () => {
@@ -366,7 +366,7 @@ test("利用者の言葉が無い了承と、見せていない題の了承は�
 
 test("描画用のブラウザがプロジェクトに無ければ、取りに行かずに止まる", async () => {
   fakeRenderer(project);
-  const { code, out } = await script("title.mjs", "sample");
+  const { code, out } = await script("title.ts", "sample");
   assert.equal(code, 2);
   assert.match(out, /勝手には取りに行かない/);
 });
@@ -424,12 +424,12 @@ test("線が字の上を通ることと、枠の重なりを見つけ、短い�
 });
 
 const modules = process.env.TEMPLATE_NODE_MODULES ?? join(plugin, "template/node_modules");
-const uninstalled = !existsSync(join(modules, "typescript")) && "土台の npm install をしていない";
+const uninstalled = !existsSync(join(modules, "typescript")) && "土台の pnpm install をしていない";
 test("型の検査は、ほかの動画の作りかけで止めず、自分の誤りでは止める", { skip: uninstalled }, async () => {
   const typed = join(work, "typed");
-  await run("new-project.mjs", typed);
+  await run("new-project.ts", typed);
   symlinkSync(modules, join(typed, "node_modules"));
-  const check = () => node("--input-type=module", "-e", `(await import(${JSON.stringify(pathToFileURL(join(typed, "scripts/gate.mjs")).href)})).typecheck("sample")`);
+  const check = () => node("--input-type=module", "-e", `(await import(${JSON.stringify(pathToFileURL(join(typed, "scripts/gate.ts")).href)})).typecheck("sample")`);
   const wrong = 'export const figures: number = "a";\n';
   mkdirSync(join(typed, "src/films/half"));
   writeFileSync(join(typed, "src/films/half/figures.tsx"), wrong);

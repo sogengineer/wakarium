@@ -68,7 +68,7 @@ const struck = (boxes: Box[], x: number, y: number) => {
   return found;
 };
 
-/** gate.mjs は、この文で始まる指摘が残る間は書き出さない */
+/** gate.ts は、この文で始まる指摘が残る間は書き出さない */
 const uncredited = () => {
   const shown = [...document.querySelectorAll("[data-credit]")]
     .filter((el) => seen(el) >= 0.9)

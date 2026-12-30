@@ -1,16 +1,18 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { filesIn, paths, root, stop, writeEntry } from "./film.mjs";
+import { filesIn, paths, root, stop, writeEntry } from "./film.ts";
 
 /** 場所を渡さないと、Remotion は断りなくブラウザをダウンロードする */
 export const browserPath = () => {
   const found = process.env.FILM_BROWSER ?? filesIn(join(root, "node_modules/.remotion")).find((f) => /^(chrome-)?headless[-_]shell(\.exe)?$/.test(basename(f)));
-  if (!found || !existsSync(found)) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで npx remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
+  if (!found || !existsSync(found)) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで pnpm exec remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
   return found;
 };
 
-export const openStage = async (film, inputProps) => {
+type Still = typeof import("@remotion/renderer").renderStill;
+
+export const openStage = async (film: string, inputProps: Record<string, unknown>) => {
   const browserExecutable = browserPath();
   writeEntry(film);
   const { bundle } = await import("@remotion/bundler");
@@ -23,7 +25,7 @@ export const openStage = async (film, inputProps) => {
   const shared = { serveUrl, inputProps, puppeteerInstance, browserExecutable };
   const composition = await selectComposition({ ...shared, id: "Film" });
   return {
-    still: (frame, output, more = {}) => {
+    still: (frame: number, output: string, more: Partial<Parameters<Still>[0]> = {}) => {
       mkdirSync(dirname(output), { recursive: true });
       return renderStill({ ...shared, composition, frame, output, ...more });
     },

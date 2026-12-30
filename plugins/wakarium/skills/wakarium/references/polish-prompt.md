@@ -4,7 +4,7 @@
 
 | 差し込み口 | 入れる物 |
 |---|---|
-| `{{NARRATION}}` | `narration.mjs take` で書き出した原稿 |
+| `{{NARRATION}}` | `narration.ts take` で書き出した原稿 |
 | `{{POLISHED}}` | 推敲した原稿を書く場所。`{{NARRATION}}` と同じフォルダの、別の名前 |
 | `{{VIEWER}}` | 見る人と、もう知っていること（`brief.md` から） |
 | `{{KEEP}}` | 変えない言葉。地図の点の名前・製品の呼び方・`audit.terms` の言葉 |

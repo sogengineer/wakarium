@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
 import { promisify } from "node:util";
-import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.mjs";
+import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { plugin } from "./plugin.mjs";
 
 export const tools = join(plugin, "tools");
-export const checker = join(plugin, "template/scripts/check-design.mjs");
+export const checker = join(plugin, "template/scripts/check-design.ts");
 export const sample = join(plugin, "template/src/films/sample");
 export const work = mkdtempSync(join(tmpdir(), "wakarium-test-"));
 after(() => rmSync(work, { recursive: true, force: true }));

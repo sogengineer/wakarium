@@ -9,7 +9,7 @@
 | `{{SERIES}}` | 何本も作るときの、ほかの動画の題の一覧。1本だけなら「なし」 |
 | `{{FORMAT}}` | [design-format.md](design-format.md) の場所 |
 | `{{OUT}}` | 設計図を書く場所（`src/films/<名前>/design.json`） |
-| `{{CHECK}}` | `node scripts/check-design.mjs --fill src/films/<name>/design.json`。同じフォルダの事実の表と、使わない言葉も読む |
+| `{{CHECK}}` | `node scripts/check-design.ts --fill src/films/<name>/design.json`。同じフォルダの事実の表と、使わない言葉も読む |
 
 ---
 
