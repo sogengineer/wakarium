@@ -10,7 +10,7 @@ export const sha = (...parts) => {
   return h.digest("hex");
 };
 /** 付属の見本の中身。見本を変えたら、試験が言う値に替える */
-const SAMPLE = "fc9562cb13cb8ce078360188b150bbce993b399d1831dfb10aa3161fde052875";
+const SAMPLE = "484b1c049297651bbb122438b11c69af14256f7f0d65e29ad2e14fd1f9b9b7b8";
 export const contentOf = (film) => {
   const { design, figures } = paths(film);
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
@@ -32,7 +32,9 @@ export const inputsOf = (film) => {
 
 export const titleText = (design) => JSON.stringify([design.scenes[0].title_lines, design.scenes[0].on_screen_text]);
 export const voiceKey = (v) => (v ? `${v.speaker} 速さ${v.speed} ${v.engine}` : null);
-export const storyOf = (design) => sha(titleText(design), JSON.stringify(design.scenes.map((s) => [s.role, s.point, s.message])));
+export const storyOf = (design) => sha(titleText(design), JSON.stringify(design.scenes.map((s) => [s.role, s.point, s.message])), ...(design.meta.audience ? [JSON.stringify(design.meta.audience)] : []));
+/** 題は推敲しない。speech は読みをかなに直すだけのことがあるので、字幕の文だけを見る */
+export const narrationOf = (design) => sha(JSON.stringify(design.scenes.slice(1).map((s) => s.lines.map((l) => l.caption))));
 export const readingsOf = (film) => sha(JSON.stringify(readJson(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
 
 const checkDesign = (film) => {
@@ -87,9 +89,19 @@ const STEPS = [
     show: (film) => {
       const { viewer } = readProgress(film);
       if (!viewer) return "まだ見せていない";
-      return viewer.of === storyOf(readJson(paths(film).design)) ? null : "見せた後に、題か、場面の順か、伝えることが変わった";
+      return viewer.of === storyOf(readJson(paths(film).design)) ? null : "見せた後に、題か、場面の順か、伝えることか、見る人が変わった";
     },
     next: (film) => `viewer-prompt.md で新しいエージェントに見せ、${CHECK} ${film} done viewer <答えの要点を書いたファイル>`,
+  },
+  {
+    key: "polish",
+    name: "原稿の推敲",
+    show: (film) => {
+      const { polish } = readProgress(film);
+      if (!polish) return "声の原稿を、まだ推敲していない";
+      return polish.of === narrationOf(readJson(paths(film).design)) ? null : "推敲の後に、声の文が変わった";
+    },
+    next: (film) => `polish-prompt.md で推敲し（後から変えた文だけなら、その決まりで読み直し）、${CHECK} ${film} done polish <変えた所と戻した所を書いたファイル>`,
   },
   {
     key: "voice-choice",

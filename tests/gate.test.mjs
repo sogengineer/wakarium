@@ -53,6 +53,7 @@ const finish = async (url) => {
   writeFileSync(at.design, JSON.stringify(whole()));
   writeFileSync(at.figures, DRAWN);
   await step("done", "viewer", said("何の動画かを言えた"));
+  await step("done", "polish", said("無し"));
   assert.equal((await pick(url, at.design)).code, 0);
   await step("approve", "voice", said("7番がいい"));
   const made = await make(url);
@@ -65,13 +66,26 @@ const finish = async (url) => {
   fakeRender();
 };
 
+const reword = (d) => {
+  d.scenes[2].lines[0].caption = d.scenes[2].narration = "取り置きを頼んだ本は、ほかの人には貸し出しません。";
+};
+
 const BROKEN = {
   題の了承が無い: [/まだ題の1枚を見て選んでいない/, () => edit(at.progress, (p) => delete p.title)],
   了承の後に題の見た目が変わった: [/題の1枚の見た目が変わった/, () => fakeStill("絵2")],
   声の了承が無い: [/まだ声を選んでいない/, () => edit(at.progress, (p) => delete p.voice)],
   了承の後に声の速さが変わった: [/声か速さかエンジンが変わった/, () => edit(at.design, (d) => (d.meta.voice.speed = 1.15))],
   了承の後にエンジンが変わった: [/声か速さかエンジンが変わった/, () => edit(at.design, (d) => (d.meta.voice.engine = "にせ 2.0"))],
-  字幕だけ直して声が古い: [/いまの設計図の文と違う: s03-1/, () => edit(at.design, (d) => (d.scenes[2].lines[0].caption = d.scenes[2].narration = "取り置きを頼んだ本は、ほかの人には貸し出しません。"))],
+  推敲していない: [/まだ推敲していない/, () => edit(at.progress, (p) => delete p.polish)],
+  推敲の後に文が変わった: [/推敲の後に、声の文が変わった/, () => edit(at.design, reword)],
+  字幕だけ直して声が古い: [
+    /いまの設計図の文と違う: s03-1/,
+    () => {
+      edit(at.design, reword);
+      gate.record(film, "polish", { of: gate.narrationOf(JSON.parse(readFileSync(at.design, "utf8"))) });
+    },
+  ],
+  見せた後に見る人が変わった: [/見る人が変わった/, () => edit(at.design, (d) => (d.meta.audience.who = "図書館の職員"))],
   声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(join(at.voice, "s01-1.wav"), join(at.voice, "s02-1.wav"))],
   声が無音: [/無音のまま/, () => edit(at.manifest, (m) => (m.lines[1].voice = null))],
   "1文だけ違う声": [/選んだ声と違う文がある: s02-1/, () => edit(at.manifest, (m) => (m.lines[1].voice.speaker = "8"))],
@@ -272,7 +286,21 @@ test("SKILL.md とプロンプトの命令は、書いてあるとおりに流�
     await finish(url);
     const tried = join(work, "tried");
     const words = said("無し");
-    const map = { "<root>": plugin, "{{TOOLS}}": tools, "<new folder>": join(work, "documented"), "<name>": film, "{{FILM}}": film, "{{SHOTS}}": join(work, "shots"), "<folder>": tried, "<ids>": "7,8", "<picked.wav>": join(tried, "voice-7-x1.wav"), "<words.txt>": words, "<viewer.json>": join(work, "viewer.json") };
+    const map = {
+      "<root>": plugin,
+      "{{TOOLS}}": tools,
+      "<new folder>": join(work, "documented"),
+      "<name>": film,
+      "{{FILM}}": film,
+      "{{SHOTS}}": join(work, "shots"),
+      "<folder>": tried,
+      "<ids>": "7,8",
+      "<picked.wav>": join(tried, "voice-7-x1.wav"),
+      "<words.txt>": words,
+      "<viewer.json>": join(work, "viewer.json"),
+      "<narration.json>": join(work, "narration.json"),
+      "<polished.json>": join(work, "narration.json"),
+    };
     extra.cwd = project;
     extra.env = { ...fakeRenderer(project), FAKE_SEC: secondsOf(film), TTS_URL: url };
     const skill = join(plugin, "skills/wakarium");

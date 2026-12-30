@@ -4,6 +4,11 @@
     "aspect_ratio": "16:9",
     "total_duration_sec": 10.2,
     "visual_theme": "白から淡い青への背景に、濃い青の線と白いカード",
+    "audience": {
+      "who": "図書館を使うが、取り置きは頼んだことがない人",
+      "knows": ["図書館", "貸し出し"],
+      "after": "取り置きを頼んで、行ったのに本が無いのを防げる"
+    },
     "use_path": false,
     "path_labels": [],
     "key_points": ["取り置きを頼めば、着く前に借りられない"]

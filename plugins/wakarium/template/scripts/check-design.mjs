@@ -30,6 +30,17 @@ const GUESS = 0.05;
 /** 向きを言う「内側」などは、指す先がはっきりしている */
 const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そちら|あちら|向こう/g;
 const WHICH = /(?:これ|それ|あれ)(?!ぞれ|から|でも|まで|ら)/g;
+/** 字幕には、ひらがなの読み仮名と、英字の読みを添えてよい。声の文では二重に読まれるので、どちらも許さない */
+const RUBY = /[（(][ぁ-ゖー]+[)）]|(?<=[A-Za-z0-9])[（(][ァ-ヶー・]+[)）]/g;
+/** 耳で聞く文に、確かに要らない形だけ。「・」や数字は、文の中なら名前や年に使う */
+const SPOKEN = [
+  { name: "括弧書き", found: /[（([［【〔]/, fix: "独立した短い文にするか、画面に出す" },
+  { name: "箇条書きの記号", found: /^\s*(?:[・●■◆▪•※＊*①-⑳]|[-－–]\s|[\d０-９]+[.)．）](?![\d０-９]))/m, fix: "文にする" },
+  { name: "コードの断片", found: /`|=>|[=!<>]=|&&|\|\||[{}]|::|(?<![\w-])--[a-z]|[A-Za-z0-9]_[A-Za-z0-9]/, fix: "役目を言い、コードは画面に出す" },
+];
+const LONG_NUMBER = 5;
+/** 2桁以上か小数の数が、区切りと短い名前だけを挟んで3つ以上並ぶ形。月や年代の並びは、聞いて分かる */
+const NUMBER_ROW = /(?:(?:\d{2,}(?:\.\d+)?|\d\.\d+)(?![年月日時代])[^\d、・/,]{0,4}[、・/,]\s*[^\d、・/,]{0,6}){2,}(?:\d{2,}|\d\.\d)/;
 const LINKS = ["だから", "でも", "たとえば", "すると", "次に"];
 const EXAMPLE = "例";
 const beside = (design, name) => {
@@ -88,6 +99,14 @@ const checkHeading = (say, isTitle, headline, subtext) => {
   if (len(subtext) > 25) say(`補足${len(subtext)}字（25字まで）「${subtext}」`);
 };
 
+const checkSpoken = (say, id, text) => {
+  for (const { name, found, fix } of SPOKEN) if (found.test(text)) say(`${id} の声に${name}がある。${fix}「${text}」`);
+  const plain = text.normalize("NFKC");
+  const long = (plain.match(/\d[\d,.]*/g) ?? []).filter((n) => n.replace(/\D/g, "").length >= LONG_NUMBER);
+  if (long.length) say(`${id} の声に桁の多い数がある。「約1万」のように丸め、細かい値は画面に出す「${long.join("・")}」`);
+  else if (NUMBER_ROW.test(plain)) say(`${id} の声に数が並んでいる。違いを1つ言い、数は画面に出す「${text}」`);
+};
+
 const checkLines = (say, s, ids) => {
   const lines = s.lines ?? [];
   const cues = s.visual_spec?.cues ?? [];
@@ -98,6 +117,7 @@ const checkLines = (say, s, ids) => {
     ids.add(l.line_id);
     if (len(l.caption) > 38) say(`字幕${len(l.caption)}字（38字まで）`);
     if (!l.speech) say(`${l.line_id} の speech が無い`);
+    for (const text of new Set([(l.caption ?? "").replace(RUBY, ""), l.speech ?? ""])) checkSpoken(say, l.line_id, text);
     if (/[A-Za-z]/.test(l.speech ?? "")) say(`読みに英字が残る「${l.speech}」`);
     if (!cues.some((c) => c.line_id === l.line_id)) say(`${l.line_id} の cues が無い`);
   }
@@ -136,6 +156,12 @@ const checkScene = (say, s, before, ids, { pace, facts, banned }) => {
   if (place <= 2 && (s.fact_ids ?? []).includes(EXAMPLE)) say("具体例が、概要より前か途中に出ている");
   const shown = [text, headline, subtext, ...elements].join(" ");
   for (const w of banned) if (shown.includes(w)) say(`使わない言葉「${w}」`);
+};
+
+const checkAudience = (say, { meta: { audience }, audit }) => {
+  if (!audience) return;
+  if (!audience.who || !Array.isArray(audience.knows) || !audience.after) say("meta.audience に who・knows（言葉の並び）・after のどれかが無い");
+  else for (const t of audit.terms) if (audience.knows.includes(t.term)) say(`「${t.term}」は、見る人がもう知っている。説明を削り、audit.terms から外す`);
 };
 
 const checkWhole = (say, d) => {
@@ -181,9 +207,11 @@ for (const path of designs) {
     checkTitle((what) => out.push(`題: ${what}`), d);
     if (!opt.short) checkOrder((what) => out.push(`順番: ${what}`), d.scenes);
     checkWhole((what) => out.push(`全体: ${what}`), d);
+    checkAudience((what) => out.push(`見る人: ${what}`), d);
   }
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
+  if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;
 }

@@ -8,6 +8,8 @@ if (!path) {
 }
 const d = JSON.parse(readFileSync(path, "utf8"));
 console.log(`# ${d.meta.title}（${d.meta.total_duration_sec}秒）`);
+const { audience } = d.meta;
+if (audience) console.log(`見る人: ${audience.who}\nもう知っている言葉: ${audience.knows.join("、") || "無し"}\n見た後にできること: ${audience.after}`);
 for (const p of d.meta.key_points) console.log(`要点: ${p}`);
 for (const s of d.scenes) {
   const t = s.on_screen_text;

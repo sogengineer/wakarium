@@ -8,6 +8,7 @@ if (!outPath) {
 const HIDDEN = ["role", "purpose", "point", "link", "message", "fact_ids"];
 const { audit: _, ...d } = JSON.parse(readFileSync(designPath, "utf8"));
 delete d.meta.key_points;
+delete d.meta.audience;
 for (const s of d.scenes) for (const k of HIDDEN) delete s[k];
 writeFileSync(outPath, `${JSON.stringify(d, null, 1)}\n`);
 console.log(`題「${d.meta.title}」 ${d.scenes.length}場面 → ${outPath}`);
