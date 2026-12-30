@@ -1,5 +1,5 @@
 import type { Design } from "./design.ts";
-import { paths, readJson, scenesOf, stop } from "./film.ts";
+import { isMain, paths, readJson, scenesOf, stop } from "./film.ts";
 import { pass, record, shaOf, titleText, typecheck } from "./gate.ts";
 import { openStage } from "./stage.ts";
 
@@ -14,7 +14,7 @@ export const takeTitle = async (film: string) => {
   return image;
 };
 
-if (import.meta.main) {
+if (isMain(import.meta.filename)) {
   const [film] = process.argv.slice(2);
   if (!film) stop("使い方: node scripts/title.ts <動画の名前>");
   pass(film, "title");

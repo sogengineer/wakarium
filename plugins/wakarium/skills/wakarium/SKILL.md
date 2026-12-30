@@ -104,7 +104,7 @@ Make the project folder with `node <root>/tools/new-project.ts <new folder>`, wh
 |---|---|
 ```
 
-Use one concrete example through the whole video. A new example costs the viewer a fresh start.
+Use one concrete example through the whole video. A new example costs the viewer a fresh start. Check that it shows something for every part of the map. If one part has nothing, viewers remember its name but not what it means, so add a short second example from the sources for that part only, and write in `brief.md` where it is used.
 
 **Done when** the viewer is decided, and every question has an outline answer and the points that answer must contain.
 

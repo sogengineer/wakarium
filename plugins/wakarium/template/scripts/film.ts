@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
@@ -10,6 +10,15 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const stop: (why: string, code?: number) => never = (why, code = 2) => {
   console.error(why);
   process.exit(code);
+};
+
+/**
+ * そのファイルを、node に直に渡して起こしたか。import.meta.main は無い版（23.9 など）があり、本体が黙って飛ぶ。
+ * symlink 越しに起こすと、渡した名と読み込んだ名が違うので、両方を解いて比べる。
+ */
+export const isMain = (file: string) => {
+  const started = process.argv[1];
+  return Boolean(started) && existsSync(started) && realpathSync(started) === realpathSync(file);
 };
 
 export const paths = (film: string) => {

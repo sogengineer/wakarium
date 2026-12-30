@@ -18,7 +18,7 @@ While looking, read pages only. **Do not download any picture before the user ap
 
 ## Fill in the list
 
-Add each picture to `images` in `design.json` ([format](design-format.md)). `file` and `bytes` are the name it will have and the size of the file you will download. `credit` is the line shown on screen: write what the license asks for, normally title, author, license and source. The film draws it at the bottom right of every scene in `scene_ids`.
+Add each picture to `images` in `design.json` ([format](design-format.md)). `file` and `bytes` are the name it will have and the size of the file you will download. `credit` is the line shown on screen: write what the license asks for, normally title, author, license and source. The film draws it at the bottom right of every scene in `scene_ids`, in at most 60 characters per scene. Run the checker before you show the list, so that the user approves the line that will appear.
 
 Check that the terms fit this video:
 

@@ -95,7 +95,7 @@ export const fakeRenderer = (project) => {
     ["bundler", "const { mkdtempSync, writeFileSync } = require('node:fs');exports.bundle = async ({ outDir }) => { const to = outDir ?? mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-')); writeFileSync(to + '/index.html', ''); return to; };"],
     [
       "renderer",
-      "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
     ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });
