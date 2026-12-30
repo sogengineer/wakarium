@@ -42,7 +42,9 @@ Needs Node.js 22.18 or later and `ffmpeg`. Steps 1 to 6 need only Node.js, so do
 
 The tools stop when an earlier step is missing, or when something changed after it was checked or approved. The message says what is missing and what to run. Do what it says; do not edit `progress.json`, the tools or the recorded hashes to get past it.
 
-Three records belong to the user: the title card, the voice and the list of pictures. Run `approve` only after the user has answered in this conversation, and copy their words exactly. If they have not answered, wait. An approval you write yourself defeats the check, because nobody else will notice a title, voice or picture the user never chose.
+Three records belong to the user: the title card, the voice and the list of pictures. Run `approve` only after the user has answered in this conversation, and copy their words exactly. If they have not answered, leave it unrecorded (see below). An approval you write yourself defeats the check, because nobody else will notice a title, voice or picture the user never chose.
+
+**If the user is away**, keep working as far as the tools allow, and never fill in an approval for them. You can choose a voice for now, make the audio, draw every scene, take the frames and record `done frames`. The render stops until the title and the voice are approved; do not render another way. Pictures are not downloaded without approval; take them out of the plan for now and use a card or a diagram. List what is not approved yet in `src/films/<name>/pending.md`, with the files to look at or listen to, and tell the user when they are back. If they choose differently, redo what depended on it.
 
 Write the words for `approve` and `done` to a text file with your file tool, and pass the path. Words typed into a command can be run by the shell when they contain `$(...)` or backquotes.
 
@@ -58,7 +60,7 @@ Then settle the rest. Ask only what the conversation has not already answered, a
 
 | Ask | Why it matters |
 |---|---|
-| Who watches, and which words do they already know? | Known words are used without explanation. Only unknown words get a short one, where they first appear |
+| Who watches, and which words do they already know? | Known words are used without explanation. If a word can be taken more widely, add how far they know it in brackets, such as 「テスト（自動で流す物）」. Only unknown words get a short one, where they first appear |
 | What should they be able to do afterwards? | Decides what to keep when the video is too long |
 | What is it about, and what is out of scope? | Keeps it to three points |
 | What for: which questions must the viewer be able to answer afterwards? | These become the pass criteria in step 4 |
@@ -67,12 +69,12 @@ Then settle the rest. Ask only what the conversation has not already answered, a
 
 Also ask whether the video is for a company, because Remotion is paid above a certain company size (see licenses.md).
 
-Make the project folder with `node <root>/tools/new-project.mjs <new folder>`, where the user wants the work kept (outside any repository the video is about). From here on, paths start in that folder. Choose a film name (letters, digits, hyphens) and write `src/films/<name>/brief.md` in Japanese. If there are words to avoid, also write them one per line in `src/films/<name>/banned.txt`.
+Make the project folder with `node <root>/tools/new-project.mjs <new folder>`, where the user wants the work kept (outside any repository the video is about). From here on, paths start in that folder. Choose a film name (letters, digits, hyphens) and write `src/films/<name>/brief.md` in Japanese. If there are words to avoid, also write them one per line in `src/films/<name>/banned.txt`. If the project has a glossary, take the words it tells people not to use from there. The checker and the polisher both use this file.
 
 ```markdown
 # 題材: <1行>
 - 見る人:
-- もう知っていること（説明しない言葉を「、」で並べる）:
+- もう知っていること（説明しない言葉を「、」で並べる。意味の幅がある言葉には、範囲を括弧で短く）:
 - 見た後にできるようになってほしいこと:
 - 長さ:
 - 扱わないこと:
@@ -166,10 +168,12 @@ The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeec
 
 1. `node <root>/tools/voice.mjs list`, then `node <root>/tools/voice.mjs try --design src/films/<name>/design.json --line s02-1 --speaker <ids> --out <folder>` with 2 or 3 ids separated by commas. Every voice reads the same line. Give the user the WAV files. **The user chooses by ear**; you cannot hear them. For another speed, run it again with `--speed 1.1` and let them hear that too.
 2. Check the chosen voice's license (see licenses.md).
-3. Pass the WAV the user picked: `node <root>/tools/voice.mjs pace --design src/films/<name>/design.json --picked <picked.wav>`. This writes the voice, speed and engine of that WAV into the plan, and measures how fast it speaks. Every later command reads them from there. Real voices are often slower than the default estimate, so rerun the checker with `--fill` and shorten what no longer fits before making any audio. Record `done polish` again for the shortened sentences, as in step 5.
+3. Pass the WAV the user picked: `node <root>/tools/voice.mjs pace --design src/films/<name>/design.json --picked <picked.wav>`. This writes the voice, speed and engine of that WAV into the plan, and measures how fast it speaks. Every later command reads them from there. Rerun the checker with `--fill`, and shorten what no longer fits (see below) before making any audio.
 4. Record the user's words: `node scripts/step.mjs <name> approve voice <words.txt>`.
-5. `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name>`. It stops if a scene is outside 3 to 8 seconds or the film is outside `meta.target_sec`. Shorten `caption` and `speech`, rerun the checker with `--fill`, record `done polish` again, and remake only the changed lines: `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name> --only s02-1,s03-1`. After choosing another voice, remake every line.
+5. `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name>`. It stops if a scene is outside 3 to 8 seconds or the film is outside `meta.target_sec`. Shorten the scenes it names (see below), then remake only the changed lines: `node <root>/tools/voice.mjs make --design src/films/<name>/design.json --out public/voice/<name> --only s02-1,s03-1`. After choosing another voice, remake every line.
 6. `node <root>/tools/voice.mjs readings --design src/films/<name>/design.json --out public/voice/<name>` prints every reading and marks characters with more than one (外 is soto or hoka). Compare each with the script. Fix a misreading by writing that word in kana in `speech`. Then `node scripts/step.mjs <name> done readings <words.txt>`.
+
+**To shorten a scene**, do it yourself; do not send it back to the polisher. Cut words in `caption` and `speech` of the named scenes only. Reread each new sentence against `facts.md` and the rules in polish-prompt.md: a condition, a negation or who does it must not be lost. If it does not fit without losing one, split the scene. Rerun the checker with `--fill`. When `make` passes, record `done polish` once for all of them, listing the sentences before and after.
 
 If there is no engine yet, `make --silent` gives silent files of about the right length so that drawing can start. The render waits for the real voice.
 

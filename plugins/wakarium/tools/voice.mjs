@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { beats, paceOf } from "../template/scripts/beats.mjs";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
   node voice.mjs list
@@ -133,17 +134,17 @@ const pace = async () => {
   const d = readDesign();
   const longest = d.scenes
     .flatMap((s) => s.lines)
-    .sort((a, b) => b.caption.length - a.caption.length)
+    .sort((a, b) => beats(b.speech) - beats(a.speech))
     .slice(0, 4);
-  let chars = 0;
+  let said = 0;
   let sec = 0;
   for (const l of longest) {
-    chars += [...l.caption].length;
+    said += beats(l.speech);
     sec += wavSeconds((await say(l.speech, voice)).wav);
   }
-  d.meta.voice = { ...voice, chars_per_sec: Number((chars / sec).toFixed(2)) };
+  d.meta.voice = { ...voice, beats_per_sec: Number((said / sec).toFixed(2)) };
   writeFileSync(opt.design, `${JSON.stringify(d, null, 2)}\n`);
-  console.log(`1秒に ${d.meta.voice.chars_per_sec}字（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文を短くしてから make`);
+  console.log(`1秒に ${d.meta.voice.beats_per_sec}拍（${longest.length}文で測った）→ ${opt.design}\n次: check-design.mjs --fill で秒を計算し直し、外れた場面の文を短くしてから make`);
 };
 
 const DOUBTFUL = /[外中間方上下生行何辛開止触角側額縁床市場]|(?<!真)空(?!気)|今日|明日|昨日|一日|人気|上手|下手|大人|最中|一時|十分|分別|目下|工夫|表[がをにはの]/g;
@@ -161,7 +162,8 @@ const readings = () => {
 
 const make = async () => {
   if (!opt.design || !opt.out) stop(USAGE);
-  const { scenes, meta } = readDesign();
+  const plan = readDesign();
+  const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.mjs try で聞き比べてもらい、選ばれた WAV を voice.mjs pace --picked に渡す");
   const voice = opt.silent ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
   if (voice) await sameEngine(voice);
@@ -180,7 +182,7 @@ const make = async () => {
       const at = next++;
       if (made[at]) continue;
       const l = lines[at];
-      const { wav, kana } = opt.silent ? { wav: silence([...l.caption].length / (meta.voice?.chars_per_sec ?? 6)), kana: null } : await say(l.speech, voice);
+      const { wav, kana } = opt.silent ? { wav: silence(beats(l.speech) / paceOf(plan)), kana: null } : await say(l.speech, voice);
       const file = `${l.line_id}.wav`;
       writeFileSync(join(opt.out, file), wav);
       made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };

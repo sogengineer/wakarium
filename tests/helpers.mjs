@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
 import { promisify } from "node:util";
+import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.mjs";
 import { plugin } from "./plugin.mjs";
 
 export const tools = join(plugin, "tools");
@@ -34,10 +35,11 @@ export const whole = () => {
     const s = structuredClone(second);
     const line_id = `s${String(i + 1).padStart(2, "0")}-1`;
     const caption = "取り置きを頼んだ本は、ほかの人には貸し出されません。";
+    const lines = [{ line_id, caption, speech: caption }];
     const link = i <= 2 ? null : i % 2 ? "だから" : "でも";
     const point = { about: "導入", overview: "導入", example: "1", summary: "まとめ" }[role];
     const visual_spec = { ...s.visual_spec, cues: [{ line_id, change: "矢印が伸びる" }] };
-    return { ...s, scene_id: i + 1, role, link, point, narration: caption, duration_sec: 5, lines: [{ line_id, caption, speech: caption }], visual_spec, fact_ids: role === "example" ? ["例"] : ["A1"] };
+    return { ...s, scene_id: i + 1, role, link, point, narration: caption, duration_sec: secondsOf(lines, 8), lines, visual_spec, fact_ids: role === "example" ? ["例"] : ["A1"] };
   });
   d.meta.total_duration_sec = Math.round(d.scenes.reduce((sum, s) => sum + s.duration_sec, 0) * 10) / 10;
   d.meta.target_sec = [50, 60];
@@ -47,8 +49,8 @@ export const whole = () => {
 /** 試験のために作った、架空の画像の控え */
 export const picture = (more = {}) => ({ id: "hall", name: "架空の図書館", shows: "架空の図書館の入口", kind: "場所", file: "images/demo/hall.png", bytes: 5, page: "https://example.org/hall", author: "見本の作者", license: "CC BY 4.0", credit: "「入口」見本の作者 / CC BY 4.0", scene_ids: [4], ...more });
 
-/** 1秒に pace 字で話す、にせのエンジン */
-export const engine = async (use, { pace = 6, version = () => "1.0" } = {}) => {
+/** 1秒に pace 拍で話す、にせのエンジン */
+export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
   const asked = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -60,7 +62,7 @@ export const engine = async (use, { pace = 6, version = () => "1.0" } = {}) => {
     const body = [];
     for await (const part of req) body.push(part);
     const { accent_phrases, speedScale } = JSON.parse(Buffer.concat(body));
-    const size = Math.round((accent_phrases[0].moras.length / pace / speedScale) * 44100) * 2;
+    const size = Math.round((beats(accent_phrases[0].moras.map((m) => m.text).join("")) / pace / speedScale) * 44100) * 2;
     const wav = Buffer.alloc(44 + size);
     wav.write("RIFF", 0);
     wav.write("WAVEfmt ", 8);
@@ -90,7 +92,7 @@ const tool = (path, body) => {
 export const fakeRenderer = (project) => {
   const lib = join(project, "node_modules");
   for (const [name, body] of [
-    ["bundler", "exports.bundle = async () => 'site';"],
+    ["bundler", "const { mkdtempSync, writeFileSync } = require('node:fs');exports.bundle = async ({ outDir }) => { const to = outDir ?? mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-')); writeFileSync(to + '/index.html', ''); return to; };"],
     [
       "renderer",
       "const { writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",

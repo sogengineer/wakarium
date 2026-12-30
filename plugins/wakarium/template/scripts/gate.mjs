@@ -10,7 +10,7 @@ export const sha = (...parts) => {
   return h.digest("hex");
 };
 /** 付属の見本の中身。見本を変えたら、試験が言う値に替える */
-const SAMPLE = "484b1c049297651bbb122438b11c69af14256f7f0d65e29ad2e14fd1f9b9b7b8";
+const SAMPLE = "333891180c7498dc5e31a38cfcc096089c2f3a43a28e1e72c2aaa8df3b727809";
 export const contentOf = (film) => {
   const { design, figures } = paths(film);
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
@@ -90,15 +90,22 @@ const checkVoice = (film) => {
   return null;
 };
 
+const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
+const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
+const LOADS = /(?:\bfrom|\bimport|\brequire\s*\()\s*["'][^"'\n]+\.(?:png|jpe?g|webp|gif|avif|svg)["']|\b(?:background|mask|Webkit[mM]ask|borderImage|border-image|listStyle|list-style|content)[\w-]*\s*:[^"'`;{}]*(?:["'`][^"'`;\n]*)?\burl\((?!["']?#)|["'`]url\((?!["']?#)/;
+/** 画面に出す文や説明に「.png」や「<img>」と書くだけの動画を止めない。声の <Audio> の staticFile も通す */
+const drawsPicture = (text) => {
+  const code = text.replace(TEXT_OR_COMMENT, (_, quoted, template) => (quoted ? '""' : (template?.match(/\$\{[^}]*\}/g) ?? []).join(" ")));
+  return DRAWS.test(code.replace(/<Audio\b[^>]*>/g, "")) || LOADS.test(text.replace(TEXT_OR_COMMENT, (_, quoted, template) => quoted ?? template ?? ""));
+};
+
 const checkImports = (film) => {
   const { src, figures } = paths(film);
   if (!existsSync(figures)) return `${figures} が無い`;
   const films = join(root, "src/films");
   const inside = (dir, path) => !relative(dir, path).startsWith("..");
   const mine = filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(src, f) || !inside(films, f)));
-  /** 声の <Audio> だけは、画像でないので staticFile を使ってよい */
-  const drawsPicture = (f) => /staticFile\(|\bImg\b|<(?:img|image)\b|data:image|\burl\(|\.(?:png|jpe?g|webp|gif|avif|svg)\b/.test(readFileSync(f, "utf8").replace(/<Audio\b[^>]*>/g, ""));
-  const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(f));
+  const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(readFileSync(f, "utf8")));
   if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
   const crossed = [...filesIn(src), ...filesIn(join(root, "src/parts"))]
     .filter((f) => /\.tsx?$/.test(f))

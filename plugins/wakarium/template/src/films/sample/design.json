@@ -2,7 +2,7 @@
   "meta": {
     "title": "行ったのに本が無い、を防ぐには？",
     "aspect_ratio": "16:9",
-    "total_duration_sec": 10.2,
+    "total_duration_sec": 11,
     "visual_theme": "白から淡い青への背景に、濃い青の線と白いカード",
     "audience": {
       "who": "図書館を使うが、取り置きは頼んだことがない人",
@@ -18,7 +18,7 @@
       "scene_id": 1,
       "role": "title",
       "title_lines": ["行ったのに本が無い、", "を防ぐには？"],
-      "duration_sec": 3.4,
+      "duration_sec": 3.5,
       "purpose": "タイトルの1枚",
       "point": "導入",
       "link": null,
@@ -52,7 +52,7 @@
     {
       "scene_id": 2,
       "role": "overview",
-      "duration_sec": 3.4,
+      "duration_sec": 3.7,
       "purpose": "概要を1文で言う",
       "point": "導入",
       "link": null,
@@ -86,7 +86,7 @@
     {
       "scene_id": 3,
       "role": "example",
-      "duration_sec": 3.4,
+      "duration_sec": 3.8,
       "purpose": "例で見せる",
       "point": "1",
       "link": "たとえば",
