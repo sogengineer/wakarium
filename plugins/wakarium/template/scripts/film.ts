@@ -33,6 +33,7 @@ export const paths = (film: string) => {
     entry: join(root, ".film", `${film}.tsx`),
     tsconfig: join(root, ".film", `${film}.json`),
     progress: join(src, "progress.json"),
+    decisions: join(src, "decisions.json"),
     manifest: join(voice, "manifest.json"),
     still: join(root, "out", `${film}-title.png`),
     mp4: join(root, "out", `${film}.mp4`),

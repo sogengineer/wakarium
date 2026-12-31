@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop } from "./film.ts";
-import { inputsOf, pass, readProgress, shaOf, typecheck } from "./gate.ts";
+import { inputsOf, orderSha, pass, readProgress, shaOf, typecheck } from "./gate.ts";
+import { readOrder } from "./order.ts";
 import { PRIVATE } from "./rules.ts";
 import { browserPath } from "./stage.ts";
 import { takeTitle } from "./title.ts";
@@ -48,6 +49,21 @@ const known = `measured_I=${heard.input_i}:measured_TP=${heard.input_tp}:measure
 const level = silent ? [] : ["-af", `loudnorm=${goal}:${known}`];
 run("ffmpeg", ["-v", "error", "-y", "-i", raw, "-c:v", "copy", ...level, "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]);
 
+/** 大きさの上限は、注文にあるときだけ。声は変えず、絵のビットレートを長さから割り出して2回で詰める */
+const limit = readOrder()?.max_bytes ?? Number.POSITIVE_INFINITY;
+const before = statSync(out).size;
+if (before > limit) {
+  const sec = totalFrames(scenes) / FPS;
+  const rate = Math.floor((limit * 0.95 * 8) / sec - 165_000);
+  if (rate < 100_000) stop(`${(limit / 1e6).toFixed(1)} MB には、字が読める画質で収まらない（${sec.toFixed(0)}秒）\n次: 動画を短くするか、上限を上げる`);
+  const small = join(scratch, "small.mp4");
+  const pass2 = ["-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-b:v", String(rate), "-pix_fmt", "yuv420p", "-passlogfile", join(scratch, "pass")];
+  run("ffmpeg", ["-v", "error", "-y", "-i", out, ...pass2, "-pass", "1", "-an", "-f", "null", "-"]);
+  run("ffmpeg", ["-v", "error", "-y", "-i", out, ...pass2, "-pass", "2", "-c:a", "copy", "-movflags", "+faststart", small]);
+  copyFileSync(small, out);
+  console.log(`${(before / 1e6).toFixed(1)} MB を ${(statSync(out).size / 1e6).toFixed(1)} MB に詰めた`);
+}
+
 type Probed = { streams: { codec_type: string; width?: number; height?: number; avg_frame_rate?: string }[]; format: { duration: string } };
 const { streams, format }: Probed = JSON.parse(run("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", out]).stdout);
 const v = streams.find((s) => s.codec_type === "video");
@@ -58,6 +74,7 @@ const checks: [string, boolean][] = [
   [`${FPS}fps`, v?.avg_frame_rate === `${FPS}/1`],
   ["音声あり", Boolean(a)],
   [`長さ ${Number(format.duration).toFixed(2)}秒（予定 ${want.toFixed(2)}秒）`, Math.abs(Number(format.duration) - want) <= 0.2],
+  ...(Number.isFinite(limit) ? [[`大きさ ${(limit / 1e6).toFixed(1)} MB 以内`, statSync(out).size <= limit] satisfies [string, boolean]] : []),
 ];
 run("ffmpeg", ["-v", "error", "-y", "-ss", String((scenes[0].length - 2) / FPS), "-i", out, "-frames:v", "1", "-q:v", "2", poster]);
 
@@ -73,6 +90,6 @@ if (inputsOf(film) !== inputs) {
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 }
 const { voice } = readJson<Manifest>(manifest).lines[0];
-const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString() };
+const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha() };
 writeFileSync(made, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`使った物の指紋 → ${made}`);

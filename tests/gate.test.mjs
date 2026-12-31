@@ -724,3 +724,48 @@ test("README の見本の命令は、書いてあるとおりに流せる", asyn
     }
   }
 });
+
+test("注文で認めた了承だけが通り、エージェントが書いた了承と、作業フォルダの中の注文は通らない", () =>
+  engine(async (url) => {
+    await finish(url);
+    const { title } = JSON.parse(readFileSync(at.design, "utf8")).meta;
+    const order = { version: 1, order_id: "a", kind: "new", material_dir: work, visibility: "private", audience: { who: null, knows: null }, message: null, include: null, avoid: null, title, voice: { speaker: "7", name: "声A" }, speed: null, example: null, note: null, max_bytes: 9e6 };
+    const path = join(work, "order.json");
+    const put = (more = {}, to = path) => writeFileSync(to, JSON.stringify({ ...order, ...more }));
+    const why = async () => JSON.parse((await step("--json")).out);
+    extra.env = { ...process.env, WAKARIUM_ORDER: path };
+    try {
+      put();
+      const first = await why();
+      assert.equal(first.step, "voice-choice");
+      assert.match(first.why, /注文によらない了承/);
+      assert.match(first.next, /approve voice --order/);
+      assert.match((await step("approve", "voice", said("これでいい"))).out, /言葉のファイルを了承に使えない/);
+      put({ voice: { ...order.voice, speaker: "8" } });
+      assert.match((await step("approve", "voice", "--order")).out, /注文の声/);
+      put({ title: "別の題" });
+      assert.match((await step("approve", "title", "--order")).out, /注文の題/);
+      put({ title: undefined, titel: null });
+      assert.match((await step()).out, /title が無い、知らない欄 titel/);
+      put({ title: null });
+      assert.match((await step("approve", "title", "--order")).out, /おまかせなのに/);
+      writeFileSync(at.decisions, JSON.stringify([{ field: "title", value: title, why: "問いの形で、中身を言う" }]));
+      assert.equal((await step("approve", "title", "--order")).code, 0);
+      put();
+      assert.equal((await step("approve", "voice", "--order")).code, 0);
+      assert.equal((await step("approve", "title", "--order")).code, 0);
+      assert.deepEqual([(await why()).done, gate.readProgress(film).voice.order], [true, gate.sha(readFileSync(path))]);
+      put({ max_bytes: 8e6 });
+      assert.match((await why()).why, /注文が変わった/);
+      const own = join(project, "order.json");
+      put({}, own);
+      extra.env = { ...process.env, WAKARIUM_ORDER: own };
+      assert.match((await step()).out, /作業フォルダの中/);
+      rmSync(own);
+      extra.env = process.env;
+      assert.match((await step("approve", "voice", "--order")).out, /注文が渡されていない/);
+      assert.match((await why()).why, /いま注文が渡されていない/);
+    } finally {
+      extra.env = process.env;
+    }
+  }));

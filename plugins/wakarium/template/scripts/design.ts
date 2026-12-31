@@ -93,7 +93,8 @@ export type Draft = {
 export type ManifestLine = Voice["lines"][number] & { caption: string; speech: string; kana: string | null; voice: SpokenVoice | null; sha: string };
 export type Manifest = { lines: ManifestLine[] };
 
-type Said = { words: string; at: string };
+/** order は、注文で認めたときの、注文の中身の印。人がその場で答えたときは無い */
+type Said = { words: string; at: string; order?: string };
 type Noted = { note: string; of: string; at: string };
 export type Progress = {
   still?: { image: string | null; text: string };
@@ -108,4 +109,4 @@ export type Progress = {
 };
 
 /** out/<動画の名前>.json */
-export type Made = { inputs: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string };
+export type Made = { inputs: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null };

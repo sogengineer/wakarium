@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
+import { orderText } from "./order.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -49,6 +50,18 @@ export const storyOf = (design: Design) => sha(titleText(design), JSON.stringify
 export const narrationOf = (design: Design) => sha(JSON.stringify(design.scenes.slice(1).map((s) => s.lines.map((l) => l.caption))));
 export const readingsOf = (film: string) => sha(JSON.stringify(readJson<Manifest>(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
 
+export const orderSha = () => {
+  const text = orderText();
+  return text === null ? null : sha(text);
+};
+/** 注文があるのに注文によらない了承は、エージェントが書いた言葉かもしれない */
+const unordered = (said: { order?: string }) => {
+  const now = orderSha();
+  if (now === null) return said.order ? "注文で認めた記録なのに、いま注文が渡されていない" : null;
+  if (!said.order) return "人のいない実行なのに、注文によらない了承が書かれている";
+  return said.order === now ? null : "認めた後に、注文が変わった";
+};
+
 export const imagesOf = (design: Design) => sha(JSON.stringify(design.images ?? []));
 
 const checkImages = (film: string) => {
@@ -63,6 +76,8 @@ const checkImages = (film: string) => {
     const { images: said } = readProgress(film);
     if (!said) return "利用者が、まだ画像の一覧を了承していない";
     if (said.of !== imagesOf(plan)) return "了承の後に、画像の一覧が変わった";
+    const why = unordered(said);
+    if (why) return why;
   }
   const wanted = new Map(images.map((p) => [join(root, "public", p.file), p]));
   for (const [path, p] of wanted) {
@@ -164,6 +179,7 @@ const STEPS: Step[] = [
     show: (film) => {
       const { voice } = readProgress(film);
       if (!voice) return "利用者が、まだ声を選んでいない";
+      if (unordered(voice)) return unordered(voice);
       return voice.chosen === voiceKey(readJson<Design>(paths(film).design).meta.voice) ? null : "了承の後に、声か速さかエンジンが変わった";
     },
     next: (film) => `voice.ts try の声を利用者に聞いてもらい、voice.ts pace の後に ${CHECK} ${film} approve voice <利用者の言葉を書いたファイル>`,
@@ -193,6 +209,7 @@ const STEPS: Step[] = [
     show: (film) => {
       const { title } = readProgress(film);
       if (!title) return "利用者が、まだ題の1枚を見て選んでいない";
+      if (unordered(title)) return unordered(title);
       if (title.text !== titleText(readJson<Design>(paths(film).design))) return "了承の後に、題か添え書きが変わった";
       const now = shaOf(paths(film).still);
       return now === null || now === title.image ? null : "了承の後に、題の1枚の見た目が変わった";
@@ -246,7 +263,8 @@ export const missing = (film: string, what: keyof typeof NEEDS) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
   for (const s of STEPS.filter((x) => keys.includes(x.key))) {
     const [why, told] = s.show(film)?.split("\n次: ") ?? [];
-    if (why) return { ...s, why, next: told ?? s.next(film) };
+    /** 人がいないので、了承の言葉のファイルでなく、注文と照らす */
+    if (why) return { ...s, why, next: (told ?? s.next(film)).replace(/(approve \w+) <[^>]+>/g, orderText() === null ? "$&" : "$1 --order") };
   }
   return null;
 };

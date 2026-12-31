@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Design, Manifest } from "./design.ts";
 import { paths, readJson, stop } from "./film.ts";
-import { imagesOf, inputsOf, list, narrationOf, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.ts";
+import { imagesOf, inputsOf, list, narrationOf, orderSha, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.ts";
+import { DEFAULT_SPEED, type Decision, readOrder } from "./order.ts";
 
 const USAGE = `使い方:
   node scripts/step.ts <動画の名前>                              どこまで済み、次に何が足りないか
   node scripts/step.ts <動画の名前> approve title|images|voice <ファイル>   利用者が選んだときの言葉を、そのまま残す
+  node scripts/step.ts <動画の名前> approve title|images|voice --order      注文（WAKARIUM_ORDER のファイル）に書いてあることと照らして残す
+  node scripts/step.ts <動画の名前> --json                        いまの様子を、プログラムが読む形で出す
   node scripts/step.ts <動画の名前> done viewer|polish|readings|frames <ファイル>   分かったことを残す
   言葉は、先にファイルへ書く（命令に直に書くと、シェルが中の記号を実行することがある）`;
 
@@ -18,7 +21,40 @@ const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
   if (!ok) stop(`記録しない: ${why}`);
 };
 const plan = () => readJson<Design>(design);
-const words = file && existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+const order = readOrder();
+const byOrder = act === "approve" && file === "--order";
+/** おまかせの欄は、決めた物と理由が decisions.json に無いと認めない。頼んだ人が、後で読めるようにする */
+const decided = (field: string, value: string) => {
+  const { decisions } = paths(film);
+  const all = existsSync(decisions) ? readJson<Decision[]>(decisions) : [];
+  need(
+    all.some((d) => d.field === field && d.value === value && d.why?.trim()),
+    `注文の ${field} はおまかせなのに、決めた「${value}」と理由が ${decisions} に無い`,
+  );
+  return `注文の ${field}: おまかせ。決めた物「${value}」`;
+};
+const GRANTS: Record<string, () => string> = {
+  title: () => {
+    const now = plan().meta.title;
+    if (!order || order.title === null) return decided("title", now);
+    need(order.title === now, `題「${now}」が、注文の題「${order.title}」と違う`);
+    return `注文の題: ${order.title}`;
+  },
+  images: () => stop("記録しない: 注文で作るときは、画像を取りに行かない。images から外し、札か図で代える"),
+  voice: () => {
+    const { voice } = plan().meta;
+    need(voice, "選んだ声の速さをまだ測っていない\n次: voice.ts pace");
+    const speed = order?.speed ?? DEFAULT_SPEED;
+    need(voice.speed === speed, `声の速さ ${voice.speed} が、注文の ${speed} と違う`);
+    if (!order?.voice) return decided("voice", voice.speaker);
+    need(voice.speaker === String(order.voice.speaker), `声 ${voice.speaker} が、注文の声 ${order.voice.speaker}（${order.voice.name}）と違う`);
+    return `注文の声: ${order.voice.name}（番号 ${order.voice.speaker}、速さ ${speed}）`;
+  },
+};
+if (byOrder) need(order, "注文が渡されていない（環境変数 WAKARIUM_ORDER）");
+else if (act === "approve") need(!order, `人のいない実行では、言葉のファイルを了承に使えない\n次: node scripts/step.ts ${film} approve ${what} --order`);
+const words = byOrder ? (GRANTS[what]?.() ?? "") : file && existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+const from = byOrder ? { order: orderSha() ?? undefined } : {};
 const at = new Date().toISOString();
 
 const RECORDS: Record<string, () => void> = {
@@ -26,16 +62,16 @@ const RECORDS: Record<string, () => void> = {
     const seen = readProgress(film).still;
     need(seen && existsSync(still), `見せる画像が無い\n次: node scripts/title.ts ${film}`);
     need(seen.image === shaOf(still) && seen.text === titleText(plan()), `画像を作った後に題が変わった\n次: node scripts/title.ts ${film} で作り直して、利用者に見せる`);
-    record(film, "title", { words, image: seen.image, text: seen.text, at });
+    record(film, "title", { words, image: seen.image, text: seen.text, at, ...from });
   },
   "approve images": () => {
     need(plan().images?.length, "設計図に images が無い。画像を使わないなら、了承は要らない");
-    record(film, "images", { words, of: imagesOf(plan()), at });
+    record(film, "images", { words, of: imagesOf(plan()), at, ...from });
   },
   "approve voice": () => {
     const { voice } = plan().meta;
     need(voice, "選んだ声の速さをまだ測っていない\n次: voice.ts pace");
-    record(film, "voice", { words, chosen: voiceKey(voice), at });
+    record(film, "voice", { words, chosen: voiceKey(voice), at, ...from });
   },
   "done viewer": () => record(film, "viewer", { note: words, of: storyOf(plan()), at }),
   "done polish": () => record(film, "polish", { note: words, of: narrationOf(plan()), at }),
@@ -50,6 +86,11 @@ const RECORDS: Record<string, () => void> = {
   },
 };
 
+if (act === "--json") {
+  const { first } = list(film);
+  console.log(JSON.stringify({ film, done: !first, step: first?.key ?? null, name: first?.name ?? null, why: first?.why ?? null, next: first?.next ?? null, order: orderSha() }));
+  process.exit(first ? 1 : 0);
+}
 if (act) {
   const save = RECORDS[`${act} ${what}`];
   if (!save) stop(USAGE);
