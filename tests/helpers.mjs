@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,9 @@ import { after } from "node:test";
 import { promisify } from "node:util";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { plugin } from "./plugin.mjs";
+
+/** 注文で作る実行の中から試験を流すと、道具が全部「注文あり」で動いて落ちる。試験が自分で渡すときだけ持つ */
+delete process.env.WAKARIUM_ORDER;
 
 export const tools = join(plugin, "tools");
 export const checker = join(plugin, "template/scripts/check-design.ts");
@@ -56,7 +59,8 @@ export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     asked.push(`${req.method} ${url.pathname} ${url.searchParams.get("speaker") ?? ""}`.trim());
-    if (url.pathname === "/speakers") return res.end(JSON.stringify([{ name: "声A", styles: [{ id: 7, name: "ふつう" }] }]));
+    if (url.pathname === "/speakers") return res.end(JSON.stringify([{ name: "声A", speaker_uuid: "u-a", styles: [{ id: 7, name: "ふつう" }] }]));
+    if (url.pathname === "/aivm_models") return res.end(JSON.stringify({ m: { manifest: { license: "# 架空の利用条件 1.0\n本文", speakers: [{ uuid: "u-a" }] } } }));
     if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: "にせ" }));
     if (url.pathname === "/version") return res.end(JSON.stringify(version()));
     if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
@@ -85,6 +89,7 @@ export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
   }
 };
 
+export const typescript = join(process.env.TEMPLATE_NODE_MODULES ?? join(plugin, "template/node_modules"), "typescript");
 const tool = (path, body) => {
   writeFileSync(path, `#!${process.execPath}\n${body}`);
   chmodSync(path, 0o755);
@@ -96,7 +101,7 @@ export const fakeRenderer = (project) => {
     ["bundler", "const { mkdtempSync, writeFileSync } = require('node:fs');exports.bundle = async ({ outDir }) => { const to = outDir ?? mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-')); writeFileSync(to + '/index.html', ''); return to; };"],
     [
       "renderer",
-      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { if (process.env.FAKE_THROW) throw new Error(process.env.FAKE_THROW); if (process.env.FAKE_SWAP) { const [from, to] = process.env.FAKE_SWAP.split('\\n'); writeFileSync(to, require('node:fs').readFileSync(from)); } writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
     ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });
@@ -105,12 +110,25 @@ export const fakeRenderer = (project) => {
   }
   mkdirSync(join(lib, "typescript/bin"), { recursive: true });
   writeFileSync(join(lib, "typescript/bin/tsc"), "");
+  /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
+  if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
   tool(join(lib, ".bin/remotion"), "process.getBuiltinModule('fs').writeFileSync(process.argv[5], 'raw');");
   const bin = join(project, "fake-bin");
   mkdirSync(bin, { recursive: true });
-  tool(join(bin, "ffmpeg"), `if (process.argv.at(-1) === "-") console.error('{"input_i":"-inf"}'); else process.getBuiltinModule("fs").writeFileSync(process.argv.at(-1), "made");`);
-  tool(join(bin, "ffprobe"), `console.log(JSON.stringify({ streams: [{ codec_type: "video", width: 1920, height: 1080, avg_frame_rate: "30/1" }, { codec_type: "audio" }], format: { duration: process.env.FAKE_SEC } }));`);
+  /** FAKE_BYTES は音量を直した後の MP4 の大きさ、FAKE_SMALL は詰め直した後の大きさ。FAKE_LOG に、渡された引数を残す */
+  tool(
+    join(bin, "ffmpeg"),
+    `const fs = process.getBuiltinModule("fs");
+const args = process.argv.slice(2);
+if (args[0] === "-version") { console.log("ffmpeg version 8.0"); process.exit(0); }
+if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, args.join(" ") + "\\n");
+const small = args.at(-1).endsWith("small.mp4");
+const size = Number((small ? process.env.FAKE_SMALL : process.env.FAKE_BYTES) ?? 0);
+if (args.at(-1) === "-") console.error('{"input_i":"-inf"}'); else fs.writeFileSync(args.at(-1), size ? "x".repeat(size) : "made");`,
+  );
+  tool(join(bin, "pnpm"), `console.log("12.0.0");`);
+  tool(join(bin, "ffprobe"), `if (process.argv[2] === "-version") console.log("ffprobe version 8.0"); else console.log(JSON.stringify({ streams: [{ codec_type: "video", width: 1920, height: 1080, avg_frame_rate: "30/1" }, { codec_type: "audio" }], format: { duration: process.env.FAKE_SEC } }));`);
   const browser = join(bin, "browser");
   writeFileSync(browser, "");
   return { ...process.env, PATH: `${bin}:${process.env.PATH}`, FILM_BROWSER: browser };

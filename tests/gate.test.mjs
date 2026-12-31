@@ -656,7 +656,10 @@ test("型の検査は、ほかの動画の作りかけで止めず、自分の�
 });
 
 /** 文書にある命令を、上から順に、書いてあるとおりに流す */
-const commandsIn = (file) => [...new Set([...readFileSync(file, "utf8").matchAll(/`(node [^`\n]+)`|^(node .+)$/gm)].map((m) => m[1] ?? m[2]))];
+const commandsOf = (text) => [...new Set([...text.matchAll(/`(node [^`\n]+)`|^(node .+)$/gm)].map((m) => m[1] ?? m[2]))];
+const commandsIn = (file) => commandsOf(readFileSync(file, "utf8"));
+const ORDER_SECTION = "\n## When another program orders the video\n";
+const commandsAfter = (file) => commandsOf(readFileSync(file, "utf8").split(ORDER_SECTION)[1].split("\n## ")[0]);
 const fillIn = (command, map) =>
   Object.entries(map)
     .reduce((c, [from, to]) => c.replaceAll(from, to), command)
@@ -687,7 +690,9 @@ test("SKILL.md とプロンプトの命令は、書いてあるとおりに流�
     extra.env = { ...fakeRenderer(project), FAKE_SEC: secondsOf(film), TTS_URL: url };
     const skill = join(plugin, "skills/wakarium");
     try {
-      const all = ["SKILL.md", "references/design-prompt.md", "references/build-prompt.md"].flatMap((f) => commandsIn(join(skill, f)).map((c) => [f, c]));
+      /** 注文の節の命令は、注文を渡して流す（次の試験） */
+      const ordered = new Set(commandsAfter(join(skill, "SKILL.md")));
+      const all = ["SKILL.md", "references/design-prompt.md", "references/build-prompt.md"].flatMap((f) => commandsIn(join(skill, f)).map((c) => [f, c])).filter(([, c]) => !ordered.has(c));
       assert.ok(all.length >= 15, `命令が ${all.length} つしか見つからない`);
       for (const [file, command] of all) {
         const args = fillIn(command, map);
@@ -724,3 +729,34 @@ test("README の見本の命令は、書いてあるとおりに流せる", asyn
     }
   }
 });
+
+test("SKILL.md の注文の節の命令は、注文を渡せば、書いてあるとおりに流せる", () =>
+  engine(async (url) => {
+    await finish(url);
+    const commands = commandsAfter(join(plugin, "skills/wakarium/SKILL.md"));
+    assert.ok(commands.length >= 6, commands.join("\n"));
+    const material = join(work, "documented-material");
+    mkdirSync(material, { recursive: true });
+    for (const f of ["pr.json", "body.md", "diff.patch"]) writeFileSync(join(material, f), "{}");
+    const path = join(work, "documented-order.json");
+    const { title } = JSON.parse(readFileSync(at.design, "utf8")).meta;
+    writeFileSync(path, JSON.stringify({ version: 1, order_id: "a", kind: "new", material_dir: material, audience: { who: null, knows: null }, message: null, include: null, avoid: null, title, voice: null, speed: null, example: null, note: null, max_bytes: 9e6 }));
+    const map = { "<root>": plugin, "<new folder>": join(work, "documented-ordered"), "<name>": film, "<kind>": "material_insufficient", "<words.txt>": said("事実が無い") };
+    extra.cwd = project;
+    extra.env = { ...fakeRenderer(project), TTS_URL: url, WAKARIUM_ORDER: path, WAKARIUM_OWNER_PID: String(process.pid) };
+    try {
+      for (const command of commands) {
+        /** 承認は、声を写した設計図と、撮った題の1枚が要る */
+        if (command.includes("approve voice")) assert.equal((await script("check-design.ts", "--fill", at.design)).code, 0);
+        if (command.includes("approve title")) fakeStill("still");
+        const args = fillIn(command, map);
+        assert.ok(!/[<{]/.test(args.join(" ")), `差し込み口が残る「${command}」`);
+        const { code, out } = await node(...args);
+        assert.equal(code, 0, `「${command}」\n${out}`);
+      }
+    } finally {
+      extra.cwd = undefined;
+      extra.env = process.env;
+      for (const f of ["status.json", "result.json", "job.lock"]) rmSync(join(project, f), { force: true });
+    }
+  }));

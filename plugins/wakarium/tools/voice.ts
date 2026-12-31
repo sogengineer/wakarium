@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
 import type { Design, Manifest, ManifestLine, SpokenVoice } from "../template/scripts/design.ts";
+import { DEFAULT_URL, EngineDown, engineAt, RATE, SAMPLE_TEXT, wavSeconds } from "../template/scripts/engine.ts";
 import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
-  node voice.ts list
+  node voice.ts list [--json]
+  node voice.ts sample --speaker <番号> [--speed 1.0] --out <出すWAV>   決まった1文を読ませ、結果を JSON で返す（設計図は要らない）
   node voice.ts try  --design <設計図> --line <聞き比べる line_id> --speaker <番号,番号,…> [--speed 1.0] --out <フォルダ>
   node voice.ts pace --design <設計図> --picked <try が作った中で、利用者が選んだ WAV>   速さを測り、選んだ声を設計図に書く
   node voice.ts make --design <設計図> --out <フォルダ> [--only <作り直す line_id を , で>]   設計図に書いた声で作る
@@ -15,16 +17,25 @@ const USAGE = `使い方（声のエンジンは先に起こしておく。口�
   node voice.ts readings --design <設計図> --out <フォルダ>   文と読みを並べ、読みの分かれる字を知らせる
   エンジンの場所は --url か環境変数 TTS_URL（ふだんは http://127.0.0.1:10101）`;
 
-const stop: (why: string, code?: number) => never = (why, code = 2) => {
-  console.error(why);
+/** sample と --json は、プログラムが読むので、止まる理由も JSON で返す */
+const machine = () => process.argv.includes("--json") || process.argv[2] === "sample";
+const stop: (why: string, code?: number, kind?: string) => never = (why, code = 2, kind = "internal") => {
+  if (machine()) console.log(JSON.stringify({ ok: false, error: { kind, field: null, message: why } }));
+  else console.error(why);
   process.exit(code);
 };
+/** 引数の読み違いや思わぬ失敗も、JSON で返す */
+process.on("uncaughtException", (e) => {
+  if (e instanceof EngineDown) stop(e.message, 2, "voice_engine_down");
+  if (machine()) stop(e.message, 1);
+  console.error(e);
+  process.exit(1);
+});
 
-const RATE = 44100;
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    url: { type: "string", default: process.env.TTS_URL ?? "http://127.0.0.1:10101" },
+    url: { type: "string", default: process.env.TTS_URL ?? DEFAULT_URL },
     speaker: { type: "string" },
     out: { type: "string" },
     line: { type: "string" },
@@ -33,35 +44,14 @@ const { values: opt, positionals } = parseArgs({
     only: { type: "string" },
     speed: { type: "string", default: "1" },
     silent: { type: "boolean", default: false },
+    json: { type: "boolean", default: false },
   },
 });
 const speed = Number(opt.speed);
 if (!(speed > 0)) stop(`--speed が数でない「${opt.speed}」`);
 
-const ask = async (path: string, params: Record<string, string> = {}, init: RequestInit = {}) => {
-  const url = `${opt.url}${path}?${new URLSearchParams(params)}`;
-  const res = await fetch(url, init).catch((e: Error & { cause?: Error }) => stop(`声のエンジンにつながらない（${opt.url}）: ${e.cause?.message ?? e.message}`));
-  if (!res.ok) throw new Error(`${path} ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  return res;
-};
-const post = (path: string, params: Record<string, string>, body?: object) => ask(path, params, { method: "POST", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
-
-const wavSeconds = (buf: Buffer) => {
-  let at = 12;
-  let rate = 0;
-  let align = 0;
-  while (at + 8 <= buf.length) {
-    const id = buf.toString("ascii", at, at + 4);
-    const size = buf.readUInt32LE(at + 4);
-    if (id === "fmt ") {
-      rate = buf.readUInt32LE(at + 12);
-      align = buf.readUInt16LE(at + 20);
-    }
-    if (id === "data") return Math.min(size, buf.length - at - 8) / align / rate;
-    at += 8 + size + (size % 2);
-  }
-  throw new Error("WAV の長さを読めない");
-};
+const engine = engineAt(opt.url);
+const say = engine.say;
 
 const silence = (sec: number) => {
   const size = Math.round(sec * RATE) * 2;
@@ -81,24 +71,26 @@ const silence = (sec: number) => {
   return buf;
 };
 
-/** 番号は、エンジンや版が違えば別の声を指す */
-const engineName = async () => {
-  const { brand_name, name }: { brand_name?: string; name: string } = await (await ask("/engine_manifest")).json();
-  return `${brand_name ?? name} ${await (await ask("/version")).json()}`;
-};
 const sameVoice = (a?: SpokenVoice | null, b?: SpokenVoice | null) => a?.speaker === b?.speaker && a?.speed === b?.speed && a?.engine === b?.engine;
 
-type Query = { accent_phrases: { moras: { text: string }[]; pause_mora: object | null }[] };
-const say = async (text: string, { speaker, speed }: { speaker: string; speed: number }) => {
-  const query: Query = await (await post("/audio_query", { speaker, text })).json();
-  Object.assign(query, { speedScale: speed, prePhonemeLength: 0.05, postPhonemeLength: 0.05, outputSamplingRate: RATE, outputStereo: false });
-  const kana = query.accent_phrases.map((p) => p.moras.map((m) => m.text).join("") + (p.pause_mora ? "、" : "")).join("");
-  return { wav: Buffer.from(await (await post("/synthesis", { speaker }, query)).arrayBuffer()), kana };
+const list = async () => {
+  const voices = await engine.voices();
+  if (!opt.json) {
+    for (const v of voices) console.log(`${v.speaker}\t${v.name}`);
+    return;
+  }
+  const license = await engine.licenses();
+  console.log(JSON.stringify({ ok: true, engine: await engine.name(), voices: voices.map((v) => ({ speaker: v.speaker, name: v.name, license: license(v) })) }));
 };
 
-const list = async () => {
-  const speakers: { name: string; styles: { id: number; name: string }[] }[] = await (await ask("/speakers")).json();
-  for (const s of speakers) for (const style of s.styles) console.log(`${style.id}\t${s.name}（${style.name}）`);
+/** 頼む前に声を聞くための1本。取っておくのは呼んだ側 */
+const sample = async () => {
+  if (!opt.speaker || !opt.out) stop(USAGE);
+  const found = (await engine.voices()).find((v) => v.speaker === opt.speaker);
+  if (!found) stop(`声の番号 ${opt.speaker} は、エンジンの一覧に無い`, 2, "voice_unavailable");
+  const { wav } = await say(SAMPLE_TEXT, { speaker: found.speaker, speed });
+  writeFileSync(opt.out, wav);
+  console.log(JSON.stringify({ ok: true, file: opt.out, seconds: Number(wavSeconds(wav).toFixed(2)), text: SAMPLE_TEXT, speaker: found.speaker, name: found.name, speed, engine: await engine.name() }));
 };
 
 const tryVoices = async () => {
@@ -107,10 +99,10 @@ const tryVoices = async () => {
     .scenes.flatMap((s) => s.lines)
     .find((l) => l.line_id === opt.line);
   if (!line) stop(`${opt.line} は設計図に無い`);
-  const engine = await engineName();
+  const name = await engine.name();
   mkdirSync(opt.out, { recursive: true });
   for (const speaker of opt.speaker.split(",")) {
-    const voice = { speaker, speed, engine };
+    const voice = { speaker, speed, engine: name };
     const { wav, kana } = await say(line.speech, voice);
     const file = join(opt.out, `voice-${speaker}-x${speed}.wav`);
     writeFileSync(file, wav);
@@ -124,7 +116,7 @@ const readDesign = (path: string): Design => JSON.parse(readFileSync(path, "utf8
 const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 
 const sameEngine = async (voice: SpokenVoice) => {
-  const now = await engineName();
+  const now = await engine.name();
   if (voice.engine !== now) stop(`止めた: 声を選んだときのエンジン（${voice.engine}）と、いまのエンジン（${now}）が違う\n次: 元のエンジンを起こすか、voice.ts try で選び直してもらう`);
 };
 
@@ -138,13 +130,13 @@ const pace = async () => {
     .flatMap((s) => s.lines)
     .sort((a, b) => beats(b.speech) - beats(a.speech))
     .slice(0, 4);
-  let said = 0;
-  let sec = 0;
-  for (const l of longest) {
-    said += beats(l.speech);
-    sec += wavSeconds((await say(l.speech, voice)).wav);
-  }
-  d.meta.voice = { ...voice, beats_per_sec: Number((said / sec).toFixed(2)) };
+  d.meta.voice = {
+    ...voice,
+    beats_per_sec: await engine.pace(
+      voice,
+      longest.map((l) => l.speech),
+    ),
+  };
   writeFileSync(opt.design, `${JSON.stringify(d, null, 2)}\n`);
   console.log(`1秒に ${d.meta.voice.beats_per_sec}拍（${longest.length}文で測った）→ ${opt.design}\n次: check-design.ts --fill で秒を計算し直し、外れた場面の文の長さを直してから make`);
 };
@@ -216,7 +208,7 @@ const make = async () => {
   if (!opt.silent) console.log("次: voice.ts readings で、全部の読みを確かめる");
 };
 
-const COMMANDS: Record<string, () => unknown> = { list, try: tryVoices, pace, make, readings };
+const COMMANDS: Record<string, () => unknown> = { list, sample, try: tryVoices, pace, make, readings };
 const run = COMMANDS[positionals[0]];
 if (!run) stop(USAGE);
 await run();

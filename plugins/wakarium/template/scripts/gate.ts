@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
+import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, orderText, readOrder } from "./order.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -18,12 +20,20 @@ export const contentOf = (film: string) => {
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
 };
 /** 名で見分けると、自分の動画に sample と付けるだけで、利用者の了承を飛ばせてしまう */
-const isSample = (film: string) => contentOf(film) === SAMPLE;
+/** 注文で作るのは人に渡す動画なので、同じ中身でも短い検査にしない */
+const isSample = (film: string) => orderText() === null && contentOf(film) === SAMPLE;
 
 export const shaOf = (path: string) => (existsSync(path) ? sha(readFileSync(path)) : null);
+/** 注文の status.json・result.json に書く指紋。頼んだ側が、ファイルから同じ値を作れる */
+export const fileSha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+export const RESULT = join(root, "result.json");
 
 export const readProgress = (film: string): Progress => (existsSync(paths(film).progress) ? readJson<Progress>(paths(film).progress) : {});
-export const record = <K extends keyof Progress>(film: string, key: K, value: Progress[K]) => writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: value }, null, 2)}\n`);
+/** 注文で作る間の記録には、注文の印を付ける。注文が変われば、台本から後の記録が全部古くなる */
+export const record = <K extends keyof Progress>(film: string, key: K, value: Progress[K]) => {
+  const stamp = orderText() === null ? {} : { order: orderSha() };
+  writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
+};
 
 const FILMS = join(root, "src/films");
 const inside = (dir: string, path: string) => !relative(dir, path).startsWith("..");
@@ -42,12 +52,30 @@ export const inputsOf = (film: string) => {
   return sha(...[...used].flatMap((f) => [relative(root, f), readFileSync(f)]));
 };
 
+/** 書き出した後に result.json へ写す物。絵は変わらないので、コマの指紋には入れない */
+export const notesOf = (film: string) => {
+  const found = ["decisions.json", "differences.json", "unchecked.json"].map((f) => join(paths(film).src, f)).filter((f) => existsSync(f));
+  return found.length ? sha(...found.flatMap((f) => [relative(root, f), readFileSync(f)])) : null;
+};
+
 export const titleText = (design: Design) => JSON.stringify([design.scenes[0].title_lines, design.scenes[0].on_screen_text]);
 export const voiceKey = (v?: MetaVoice | SpokenVoice | null) => (v ? `${v.speaker} 速さ${v.speed} ${v.engine}` : null);
 export const storyOf = (design: Design) => sha(titleText(design), JSON.stringify(design.scenes.map((s) => [s.role, s.point, s.message])), ...(design.meta.audience ? [JSON.stringify(design.meta.audience)] : []));
 /** 題は推敲しない。speech は読みをかなに直すだけのことがあるので、字幕の文だけを見る */
 export const narrationOf = (design: Design) => sha(JSON.stringify(design.scenes.slice(1).map((s) => s.lines.map((l) => l.caption))));
 export const readingsOf = (film: string) => sha(JSON.stringify(readJson<Manifest>(paths(film).manifest).lines.map((l) => [l.line_id, l.speech, l.kana])));
+
+export const orderSha = () => {
+  const text = orderText();
+  return text === null ? null : sha(text);
+};
+/** 注文があるのに注文によらない了承は、エージェントが書いた言葉かもしれない */
+const unordered = (said: { order?: string }) => {
+  const now = orderSha();
+  if (now === null) return said.order ? "注文で認めた記録なのに、いま注文が渡されていない" : null;
+  if (!said.order) return "人のいない実行なのに、注文によらない記録がある";
+  return said.order === now ? null : "認めた後に、注文が変わった";
+};
 
 export const imagesOf = (design: Design) => sha(JSON.stringify(design.images ?? []));
 
@@ -63,6 +91,8 @@ const checkImages = (film: string) => {
     const { images: said } = readProgress(film);
     if (!said) return "利用者が、まだ画像の一覧を了承していない";
     if (said.of !== imagesOf(plan)) return "了承の後に、画像の一覧が変わった";
+    const why = unordered(said);
+    if (why) return why;
   }
   const wanted = new Map(images.map((p) => [join(root, "public", p.file), p]));
   for (const [path, p] of wanted) {
@@ -125,19 +155,121 @@ const checkImports = (film: string) => {
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
+/** 値が画面に文として出ない、スタイルと図形の指定の名前 */
+const STYLE_PROPS = new Set(
+  "alignItems background border borderBottom borderRadius borderTop boxShadow boxSizing clipPath color display dominantBaseline extrapolateLeft extrapolateRight flex fontFamily fontFeatureSettings height isolation justifyContent left lineHeight margin mixBlendMode objectFit objectViewBox overflow padding placeItems position strokeLinecap strokeLinejoin textAlign textAnchor top translate whiteSpace width".split(
+    " ",
+  ),
+);
+const STYLE_ATTRS = new Set("className d dominantBaseline fill id stroke strokeDasharray strokeLinecap strokeLinejoin style textAnchor viewBox".split(" "));
+/**
+ * 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。
+ * 画面に出ないと分かる、読み込み先の名前・型・エラーの文・スタイルの値は除く。CSS は、画面に文を出す content だけ。
+ */
+const writtenIn = (file: string) => {
+  const text = readFileSync(file, "utf8");
+  const out: string[] = [];
+  if (file.endsWith(".json")) {
+    JSON.parse(text, (_, value) => {
+      if (typeof value === "string") out.push(value);
+      return value;
+    });
+    return out;
+  }
+  if (file.endsWith(".css")) return [...text.matchAll(/(?<![\w-])content\s*:\s*("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/g)].map(([, quoted]) => quoted.slice(1, -1));
+  const ts: typeof import("typescript") = createRequire(join(root, "package.json"))("typescript");
+  const unseen = (node: import("typescript").Node) =>
+    ts.isImportDeclaration(node) ||
+    ts.isExportDeclaration(node) ||
+    ts.isLiteralTypeNode(node) ||
+    ts.isThrowStatement(node) ||
+    ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression) && node.expression.text.endsWith("Error")) ||
+    (ts.isJsxAttribute(node) && STYLE_ATTRS.has(node.name.getText())) ||
+    (ts.isPropertyAssignment(node) && STYLE_PROPS.has(node.name.getText()));
+  const visit = (node: import("typescript").Node) => {
+    if (unseen(node)) return;
+    if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) out.push(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  return out;
+};
+
+/**
+ * 配ったままの部品には、利用者の言葉が入らない。中の文は道具の知らせや指定なので、照らさない。
+ * 何と比べるかは、フォルダを作る時に new-project.ts が配った物から作るので、部品が増えても追いつく。
+ */
+const asShipped = (file: string) => {
+  const list = join(root, "scripts/shipped.json");
+  return existsSync(list) && readJson<Record<string, string>>(list)[relative(root, file).split(sep).join("/")] === fileSha(file);
+};
+
+const avoidedInPictures = (film: string, avoid: string[]) => {
+  if (!avoid.length) return null;
+  const code = codeOf(film);
+  const data = importsIn(code).flatMap(([, to]) => (to.endsWith(".json") && existsSync(to) ? [to] : []));
+  try {
+    const found = [...new Set([...code, ...data])].filter((f) => !asShipped(f)).flatMap((f) => writtenIn(f).flatMap((t) => avoided(t, avoid).map((w) => `${relative(root, f)} の「${w}」`)));
+    return found.length ? `絵に、触れないことの言葉がある: ${[...new Set(found)].join("、")}\n次: 絵の文を直す` : null;
+  } catch (e) {
+    /** 部品を入れる前は読めない。絵を描き始める前なら、書き出しの前にもう一度ここを通る */
+    if ((e as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND") return code.some((f) => inside(paths(film).src, f)) ? "絵の文を読むのに、部品が要る\n次: このフォルダで pnpm install" : null;
+    return `絵が読み込む文を読めない: ${(e as Error).message}\n次: 直す`;
+  }
+};
+
+/** 設計図の外で、注文に沿うかを見る。書き出しの前に止まる */
+const checkOrder = (film: string) => {
+  const order = readOrder();
+  if (!order) return null;
+  const { src, design, decisions } = paths(film);
+  const plan = readJson<Design>(design);
+  const read = (path: string): unknown => (existsSync(path) ? readJson(path) : []);
+  const [decided, differences, unchecked] = [read(decisions), read(join(src, "differences.json")), read(join(src, "unchecked.json"))];
+  if (badDecisions(decided)) return `${decisions} が [{ "field", "value", "why" }] の並びでない\n次: 直す`;
+  if (badDifferences(differences)) return 'differences.json が [{ "field", "ref", "asked", "did", "why" }] の並びでない\n次: 直す';
+  if (badUnchecked(unchecked)) return "unchecked.json が文の並びでない\n次: 直す";
+  /** 題は、決めた値が使った題と同じ行が要る。ほかの欄は、値を機械で比べられない */
+  const open = delegated(order, plan).filter((field) => !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
+  if (open.length) return `おまかせで決めた物と理由が無い: ${open.join("、")}\n次: ${decisions} に書く`;
+  /** check-design.ts も同じ照らしをするが、付属の見本と同じ中身では短い検査になるので、ここでも見る */
+  const wrong = against(plan, order, differences as Difference[]);
+  if (wrong.length) return `注文に沿わない: ${wrong.join("、")}\n次: 設計図を直す`;
+  return avoidedInPictures(film, order.avoid ?? []);
+};
+
+/** 注文の result.json が、同じ注文の made で、いまの MP4 を指すか */
+const resultStands = (mp4: string) => {
+  if (!existsSync(RESULT)) return false;
+  const done = readJson<{ outcome: string; order_sha: string; video: { path: string; sha256: string } | null }>(RESULT);
+  return done.outcome === "made" && done.order_sha === createHash("sha256").update(String(orderText())).digest("hex") && done.video !== null && join(root, done.video.path) === mp4 && done.video.sha256 === fileSha(mp4);
+};
+
+/** 書き出しまで済み、後から何も変わっていないか。手で書いた物が壊れていれば、済んでいないと見る */
+export const rendered = (film: string) => {
+  try {
+    return STEPS.find((s) => s.key === "render")?.show(film) === null;
+  } catch {
+    return false;
+  }
+};
+
 const CHECK = "node scripts/step.ts";
 
-type Step = { key: string; name: string; show: (film: string) => string | null; next: (film: string) => string };
+type Step = { key: string; name: string; ordered?: boolean; show: (film: string) => string | null; next: (film: string) => string };
 
 /** 手順の順に並べる。show は、いま何が足りないか（足りていれば null） */
 const STEPS: Step[] = [
+  { key: "job", name: "注文の作業の開始", ordered: true, show: (film) => (readProgress(film).job?.order === orderSha() ? null : "この注文の作業を始めていない"), next: (film) => `node scripts/job.ts start ${film}` },
   { key: "design", name: "設計図", show: checkDesign, next: (film) => `設計図を直し、node scripts/check-design.ts --fill src/films/${film}/design.json` },
+  { key: "order", name: "注文との照らし", ordered: true, show: checkOrder, next: () => "出た物を直す" },
   {
     key: "viewer",
     name: "初めて見る人の確かめ",
     show: (film) => {
       const { viewer } = readProgress(film);
       if (!viewer) return "まだ見せていない";
+      if (unordered(viewer)) return unordered(viewer);
       return viewer.of === storyOf(readJson<Design>(paths(film).design)) ? null : "見せた後に、題か、場面の順か、伝えることか、見る人が変わった";
     },
     next: (film) => `viewer-prompt.md で新しいエージェントに見せ、${CHECK} ${film} done viewer <答えの要点を書いたファイル>`,
@@ -148,6 +280,7 @@ const STEPS: Step[] = [
     show: (film) => {
       const { polish } = readProgress(film);
       if (!polish) return "声の原稿を、まだ推敲していない";
+      if (unordered(polish)) return unordered(polish);
       return polish.of === narrationOf(readJson<Design>(paths(film).design)) ? null : "推敲の後に、声の文が変わった";
     },
     next: (film) => `polish-prompt.md で推敲し（後から変えた文だけなら、その決まりで読み直し）、${CHECK} ${film} done polish <変えた所と戻した所を書いたファイル>`,
@@ -164,6 +297,7 @@ const STEPS: Step[] = [
     show: (film) => {
       const { voice } = readProgress(film);
       if (!voice) return "利用者が、まだ声を選んでいない";
+      if (unordered(voice)) return unordered(voice);
       return voice.chosen === voiceKey(readJson<Design>(paths(film).design).meta.voice) ? null : "了承の後に、声か速さかエンジンが変わった";
     },
     next: (film) => `voice.ts try の声を利用者に聞いてもらい、voice.ts pace の後に ${CHECK} ${film} approve voice <利用者の言葉を書いたファイル>`,
@@ -183,7 +317,11 @@ const STEPS: Step[] = [
   {
     key: "readings",
     name: "読みの確かめ",
-    show: (film) => (readProgress(film).readings?.of === readingsOf(film) ? null : "いまの声の読みを、まだ確かめていない"),
+    show: (film) => {
+      const { readings } = readProgress(film);
+      if (readings?.of !== readingsOf(film)) return "いまの声の読みを、まだ確かめていない";
+      return unordered(readings);
+    },
     next: (film) => `voice.ts readings で全部の読みを文と比べ、${CHECK} ${film} done readings <直した所を書いたファイル>`,
   },
   { key: "parts", name: "絵の部品", show: checkImports, next: () => "figures.tsx を書く。2本で使う物は src/parts/ へ移す" },
@@ -193,6 +331,7 @@ const STEPS: Step[] = [
     show: (film) => {
       const { title } = readProgress(film);
       if (!title) return "利用者が、まだ題の1枚を見て選んでいない";
+      if (unordered(title)) return unordered(title);
       if (title.text !== titleText(readJson<Design>(paths(film).design))) return "了承の後に、題か添え書きが変わった";
       const now = shaOf(paths(film).still);
       return now === null || now === title.image ? null : "了承の後に、題の1枚の見た目が変わった";
@@ -206,6 +345,7 @@ const STEPS: Step[] = [
       const { shots } = readProgress(film);
       if (!shots) return "全部の場面のコマを、まだ撮っていない";
       if (shots.of !== inputsOf(film)) return "検査の後に、設計図か声か絵が変わった";
+      if (unordered(shots)) return unordered(shots);
       const uncredited = shots.problems.filter((p) => p.includes(UNCREDITED));
       return uncredited.length ? `画像があるのに、出どころが出ていないコマがある: ${uncredited.join("、")}` : null;
     },
@@ -216,7 +356,8 @@ const STEPS: Step[] = [
     name: "コマを目で見る",
     show: (film) => {
       const { frames } = readProgress(film);
-      return frames?.of === inputsOf(film) ? null : "いまのコマを、まだ見終えていない";
+      if (frames?.of !== inputsOf(film)) return "いまのコマを、まだ見終えていない";
+      return unordered(frames);
     },
     next: (film) => `撮ったコマを1枚ずつ開いて声の文と比べ、${CHECK} ${film} done frames <直した所と、指摘を残した理由を書いたファイル>`,
   },
@@ -228,39 +369,49 @@ const STEPS: Step[] = [
       if (!existsSync(mp4)) return "まだ書き出していない";
       if (!existsSync(made)) return "どの設計図と声から作った MP4 か分からない";
       const m = readJson<Made>(made);
-      return m.inputs === inputsOf(film) && m.mp4 === shaOf(mp4) ? null : "MP4 が古い。書き出した後に、設計図か声か絵が変わった";
+      if (m.inputs !== inputsOf(film) || m.mp4 !== shaOf(mp4)) return "MP4 が古い。書き出した後に、設計図か声か絵が変わった";
+      if ((m.notes ?? null) !== notesOf(film)) return "書き出した後に、決めた物・注文と違う所・確かめていないことが変わった";
+      if ((m.order ?? null) !== orderSha()) return "MP4 を書き出した後に、注文が変わった";
+      return orderText() === null || resultStands(mp4) ? null : "この MP4 を made にした result.json が無い（書き出し直しが途中で止まった）";
     },
     next: (film) => `node scripts/render.ts ${film}`,
   },
 ];
 
 const NEEDS = {
-  title: ["design", "images", "voice", "parts"],
-  shots: ["design", "images", "voice", "parts"],
+  title: ["job", "design", "order", "images", "voice", "parts"],
+  shots: ["job", "design", "order", "images", "voice", "parts"],
   render: STEPS.map((s) => s.key).filter((k) => k !== "render"),
   all: STEPS.map((s) => s.key),
 };
 
+/** 注文が無ければ、注文だけの手順は無い */
+const steps = () => STEPS.filter((s) => !s.ordered || orderText() !== null);
+
 /** 前の手順が欠けると後の手順は読めないので、最初に足りない物で止める */
 export const missing = (film: string, what: keyof typeof NEEDS) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
-  for (const s of STEPS.filter((x) => keys.includes(x.key))) {
+  for (const s of steps().filter((x) => keys.includes(x.key))) {
     const [why, told] = s.show(film)?.split("\n次: ") ?? [];
-    if (why) return { ...s, why, next: told ?? s.next(film) };
+    /** 人がいないので、了承の言葉のファイルでなく、注文と照らす */
+    if (why) return { ...s, why, next: (told ?? s.next(film)).replace(/(approve \w+) <[^>]+>/g, orderText() === null ? "$&" : "$1 --order") };
   }
   return null;
 };
 
 export const list = (film: string) => {
-  const steps = STEPS.filter((s) => !isSample(film) || NEEDS.title.includes(s.key));
+  const shown = steps().filter((s) => !isSample(film) || NEEDS.title.includes(s.key));
   const first = missing(film, "all");
-  const at = first ? steps.findIndex((s) => s.key === first.key) : steps.length;
-  return { first, rows: steps.map((s, i) => `${i < at ? "○" : i === at ? "×" : "・"} ${s.name}`), sample: isSample(film) };
+  const at = first ? shown.findIndex((s) => s.key === first.key) : shown.length;
+  return { first, rows: shown.map((s, i) => `${i < at ? "○" : i === at ? "×" : "・"} ${s.name}`), sample: isSample(film) };
 };
 
-export const pass = (film: string, what: keyof typeof NEEDS) => {
+export const pass = (film: string, what: keyof typeof NEEDS, refused?: () => void) => {
   const m = missing(film, what);
-  if (m) stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);
+  if (m) {
+    refused?.();
+    stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);
+  }
 };
 
 /** 1本の入口から辿れる物だけを見る。ほかの動画の作りかけで止めない */

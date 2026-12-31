@@ -143,6 +143,7 @@ test("design-format.md の「機械が照らす決まり」の数が、検査の
     "`fact_ids`": [],
     "`conclusion`": [],
     "`audit`": [rules.TERMS, CLOSING_SCENES],
+    "注文（`WAKARIUM_ORDER` があるとき）": [rules.ORDERED_SCENE_AIM],
   };
   const table = read(join(references, "design-format.md"))
     .split("\n## 機械が照らす決まり\n")[1]

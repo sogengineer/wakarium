@@ -116,6 +116,45 @@ pnpm exec remotion browser ensure
 node scripts/render.ts sample
 ```
 
+## ほかのプログラムから呼ぶ
+
+ほかのプログラムが JSON のファイルで動画を注文すると、Claude Code は何も問わずに作ります。環境変数 `WAKARIUM_ORDER` でそのファイルを指し、作業する新しいフォルダを Claude Code に伝えます。あわせて、Chrome Headless Shell の場所を環境変数 `FILM_BROWSER` で渡してください。新しいフォルダには入っていず、問わずに取りに行くこともしません。
+
+```json
+{
+  "version": 1,
+  "order_id": "order-1",
+  "kind": "new",
+  "material_dir": "/path/to/material",
+  "audience": { "who": "この PR をレビューする開発者", "knows": null },
+  "message": null,
+  "include": [{ "id": "i1", "text": "失敗したときの戻し方" }],
+  "avoid": [],
+  "title": null,
+  "voice": null,
+  "speed": null,
+  "example": null,
+  "note": null,
+  "max_bytes": 10000000
+}
+```
+
+欄はどれも省けず、知らない欄は断ります。`null` は「おまかせ」で、`avoid` と `note` では「無し」です。`material_dir` には `pr.json`・`body.md`・`diff.patch` と、あれば `docs/` を置きます。
+
+この場合も、エージェントは了承を書きません。道具が題と声を注文と照らし、注文が許す物だけを記録します。次の道具は JSON を出し、エージェント無しで流せます。
+
+| 道具 | 使いどころ |
+|---|---|
+| `template/scripts/order.ts check <order.json>` | 頼む前に、注文の誤りと字数の上限を見る。台本の検査で落ちる題と、題の場面で読み切れない長さの題も断る。長さを見るには声のエンジンが要り、英字を含む題は見ない。見たかどうかは `title.checked` で分かる |
+| `template/scripts/preflight.ts` | 入っている物と足りない物。何も導入しない |
+| `tools/voice.ts list --json` | 声の番号・名前・利用条件の名前 |
+| `tools/voice.ts sample --speaker <id> --speed <n> --out <wav>` | 決まった1文を、その声で読ませる |
+| `scripts/clean.ts`（作業フォルダの中） | 後で、入れた部品と一時の物を消す |
+
+作業フォルダには、作っている間は `status.json`、終わると `result.json` ができます。`result.json` は `made` か `failed` を言い、動画、使った物、スキルが決めたこと、注文と違う所、場面の一覧、確かめていないことを返します。どちらもフォルダの直下にでき、中の場所はそのフォルダからの相対です。`order_sha` は、元にした注文のファイルの SHA-256 です。`result.json` が無ければ、使用量の上限などで途中で切れています。同じフォルダでもう一度流すと続きから作ります。注文が変わると、事実の表から後を全部作り直します。
+
+できた動画の場面だけを直す注文は、まだ受けません。
+
 ## 制限
 
 - 声、プロンプト、道具の表示は日本語です。長さの決まりも日本語の字数で数えます。

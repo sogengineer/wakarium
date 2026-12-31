@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +17,23 @@ if (existsSync(to) && readdirSync(to).length > 0) {
 }
 const skipped = new Set(["node_modules", "out", "voice"]);
 cpSync(from, to, { recursive: true, filter: (path) => !relative(from, path) || !skipped.has(basename(path)) });
+/** 配ったままの部品を後で見分ける。注文の触れないことは、足したか変えた部品を照らす（gate.ts） */
+const parts = readdirSync(join(to, "src/parts")).sort();
+writeFileSync(
+  join(to, "scripts/shipped.json"),
+  `${JSON.stringify(
+    Object.fromEntries(
+      parts.map((f) => [
+        `src/parts/${f}`,
+        createHash("sha256")
+          .update(readFileSync(join(to, "src/parts", f)))
+          .digest("hex"),
+      ]),
+    ),
+    null,
+    2,
+  )}\n`,
+);
 const sample = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "voice.ts"), "make", "--silent", "--design", join(to, "src/films/sample/design.json"), "--out", join(to, "public/voice/sample")], { encoding: "utf8" });
 if (sample.status !== 0) {
   console.error(`見本の無音の声を作れない\n${sample.stderr}`);
