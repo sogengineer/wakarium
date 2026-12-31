@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { checker, engine, extra, fakeRenderer, node, run, sample, whole, work } from "./helpers.mjs";
+import { checker, engine, extra, fakeRenderer, node, run, sample, typescript, whole, work } from "./helpers.mjs";
 import { plugin } from "./plugin.mjs";
 
 const project = join(work, "ordered");
@@ -430,7 +431,8 @@ test("書き出しまで通ると、result.json に使った物・決めた物�
       assert.equal(result.scenes.length, 11);
       for (const scene of result.scenes) {
         assert.ok(existsSync(join(project, scene.still)), scene.still);
-        assert.ok(scene.end_sec > scene.start_sec && scene.content_sha && scene.caption && scene.headline);
+        assert.ok(scene.end_sec > scene.start_sec && scene.caption && scene.headline);
+        assert.ok(!("content_sha" in scene), "content_sha は、直しの注文と一緒に入れる");
       }
       assert.deepEqual([json(STATUS).step, json(STATUS).done], ["rendering", ["reading", "script", "voice", "drawing", "rendering"]]);
       assert.deepEqual([json(STATUS).scenes_done, json(STATUS).scenes_total], [11, 11]);
@@ -529,10 +531,9 @@ test("注文が変わったら、台本から後を全部作り直す。前の�
       extra.env = env;
       const again = await job("start", film);
       assert.equal(again.code, 0, again.out);
-      for (const gone of [at.design, at.figures, at.decisions, at.voice, at.mp4, RESULT]) assert.ok(!existsSync(gone), gone);
-      assert.ok(existsSync(join(at.src, "brief.md")) && existsSync(join(at.src, "facts.md")));
+      for (const gone of [at.design, at.figures, at.decisions, at.voice, at.mp4, RESULT, join(at.src, "brief.md"), join(at.src, "facts.md")]) assert.ok(!existsSync(gone), gone);
       const [aside] = readdirSync(join(project, "previous"));
-      for (const f of ["design.json", "demo.mp4", "voice/manifest.json"]) assert.ok(existsSync(join(project, "previous", aside, f)), f);
+      for (const f of ["design.json", "brief.md", "facts.md", "demo.mp4", "voice/manifest.json"]) assert.ok(existsSync(join(project, "previous", aside, f)), f);
     });
   }));
 
@@ -625,6 +626,7 @@ test("大きさの上限を超えたら詰め直し、収まらなければ too_
       await step("done", "frames", said("無し"));
       const low = await shrink({ FAKE_BYTES: "2000000" });
       assert.equal(low.code, 2, low.out);
+      assert.ok(!existsSync(at.mp4), "上限を超えた MP4 を残さない");
       assert.doesNotMatch(low.log, /-pass 2/);
       assert.equal(json(RESULT).error.kind, "too_large");
     });
@@ -675,6 +677,7 @@ test("要る物の点検は JSON で返し、足りない物の種類を分け�
     assert.equal((await flight({ TTS_URL: "http://127.0.0.1:9" })).error.kind, "voice_engine_down");
     const bare = await flight({ FILM_BROWSER: join(work, "no-browser") });
     assert.deepEqual([bare.code, bare.error.kind], [1, "requirement_missing"]);
+    assert.match(bare.error.message, /FILM_BROWSER/);
     assert.ok(!existsSync(join(project, "node_modules/.remotion")));
   }));
 
@@ -697,5 +700,249 @@ test("後片付けは、部品と一時の物だけを消し、動画と結果�
       assert.equal(code, 0, out);
       for (const gone of ["node_modules", ".film", "out/demo-title.png", "job.lock"]) assert.ok(!existsSync(join(project, gone)), gone);
       for (const kept of ["out/demo.mp4", "out/demo.jpg", "out/demo-scenes/s01.jpg", "result.json", "status.json", "src/films/demo/design.json", "public/voice/demo/manifest.json"]) assert.ok(existsSync(join(project, kept)), kept);
+    });
+  }));
+
+test("書き出しの間に注文が差し替わったら、made も MP4 も残さず、始めた注文の失敗にする", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async (env) => {
+      await finished(url);
+      const started = sha256(orderPath);
+      const other = join(work, "other-order.json");
+      put(other, { ...base, order_id: "b" });
+      extra.env = { ...env, FAKE_SWAP: `${other}\n${orderPath}` };
+      const { code, out } = await render();
+      assert.equal(code, 1, out);
+      const result = json(RESULT);
+      assert.deepEqual([result.outcome, result.error.kind, result.error.resumable, result.order_id, result.order_sha], ["failed", "internal", true, "a", started]);
+      assert.ok(!existsSync(at.mp4) && !existsSync(at.made) && !existsSync(LOCK));
+    });
+  }));
+
+test("check と start は、台本の検査で必ず落ちる題を、頼む前に断る", () =>
+  engine(async (url) => {
+    const long = "蔵書点検期間中予約取置制度運用手順確認事項";
+    const check = async (to = url) => {
+      extra.env = { ...process.env, TTS_URL: to };
+      try {
+        return JSON.parse((await node(join(plugin, "template/scripts/order.ts"), "check", orderPath)).out);
+      } finally {
+        extra.env = process.env;
+      }
+    };
+    for (const [bad, want] of [
+      ["図書館の取り置き（予約）の使い方", /括弧書き/],
+      ["図書館には本が12,480冊もあるのはなぜ？", /桁の多い数/],
+      ["こちら側の図書館で、本を取り置くには？", /分からない/],
+    ]) {
+      give({ title: bad });
+      const found = await check();
+      assert.ok(!found.ok && found.errors.some((e) => e.field === "title" && want.test(e.message)), `${bad}: ${JSON.stringify(found.errors)}`);
+    }
+    give({ title: long });
+    const slow = await check();
+    assert.ok(!slow.ok && slow.errors.some((e) => e.field === "title" && /秒/.test(e.message)), JSON.stringify(slow));
+    assert.ok(slow.title.checked && slow.title.seconds > 5);
+    const down = await check("http://127.0.0.1:9");
+    assert.deepEqual([down.ok, down.title.checked, typeof down.title.reason], [true, false, "string"]);
+    give();
+    const fine = await check();
+    assert.deepEqual([fine.ok, fine.title.checked], [true, true], JSON.stringify(fine));
+    fresh();
+    give({ title: long });
+    await ordered(url, async () => {
+      assert.equal((await job("start", film)).code, 1);
+      assert.deepEqual([json(RESULT).error.kind, json(RESULT).error.field], ["order_invalid", "title"]);
+    });
+  }));
+
+test("書き出し直しがどこで止まっても、前の made は残らず、lock を放す", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async (env) => {
+      await finished(url);
+      assert.equal((await render()).code, 0);
+      const good = readFileSync(RESULT, "utf8");
+      const progress = readFileSync(at.progress, "utf8");
+      const figures = readFileSync(at.figures, "utf8");
+      for (const [name, more, spoil, kind] of [
+        ["手順が欠ける", {}, () => edit(at.progress, (p) => delete p.frames), "internal"],
+        ["ブラウザが無い", { FILM_BROWSER: join(work, "no-browser") }, () => {}, "requirement_missing"],
+        ["撮影が投げる", { FAKE_THROW: "撮れない" }, () => {}, "internal"],
+        ["中身が変わる", { FAKE_TOUCH: at.figures }, () => {}, "internal"],
+      ]) {
+        put(RESULT, good);
+        put(at.progress, progress);
+        put(at.figures, figures);
+        spoil();
+        extra.env = { ...env, ...more };
+        const { code, out } = await render();
+        assert.notEqual(code, 0, `${name}: ${out}`);
+        const result = json(RESULT);
+        assert.deepEqual([result.outcome, result.error.kind], ["failed", kind], `${name}: ${out}`);
+        assert.ok(!existsSync(LOCK), name);
+      }
+    });
+  }));
+
+test("finished は、結果と同じ MP4 があるときだけ", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await finished(url);
+      assert.equal((await render()).code, 0);
+      const start = async () => JSON.parse((await job("start", film)).out).finished;
+      assert.equal(await start(), true);
+      put(at.mp4, "別の動画");
+      assert.deepEqual([await start(), existsSync(RESULT)], [false, false]);
+    });
+  }));
+
+test("書き出した後に、決めた物・違う所・確かめていないことが変わったら、書き出し直す。コマは撮り直さない", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await finished(url);
+      assert.equal((await render()).code, 0);
+      const kept = readFileSync(at.decisions, "utf8");
+      for (const [file, value] of [
+        ["differences.json", [{ field: "title", ref: null, asked: title, did: "そのまま", why: "事実より強い" }]],
+        ["unchecked.json", ["後で気づいたこと"]],
+        ["decisions.json", [...DECIDED, { field: "pictures", value: "札", why: "架空の理由" }]],
+      ]) {
+        const path = join(at.src, file);
+        const before = existsSync(path) ? readFileSync(path, "utf8") : null;
+        put(path, value);
+        assert.equal(JSON.parse((await step("--json")).out).step, "render", file);
+        if (before === null) rmSync(path);
+        else put(path, before);
+        assert.equal(JSON.parse((await step("--json")).out).done, true, file);
+      }
+      assert.equal(readFileSync(at.decisions, "utf8"), kept);
+    });
+  }));
+
+test("手書きの JSON が壊れていても、失敗は残せて、始め直しも止まらない", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await job("start", film);
+      await written(url);
+      put(at.decisions, "[");
+      const again = await job("start", film);
+      assert.equal(again.code, 0, again.out);
+      assert.equal(JSON.parse(again.out.trim().split("\n").at(-1)).ok, true);
+      const failed = await job("fail", film, "check_failed", said("直せない"));
+      assert.equal(failed.code, 0, failed.out);
+      assert.equal(json(RESULT).error.kind, "check_failed");
+    });
+  }));
+
+test("死んだ持ち主の lock は、同時に来ても1つだけが引き継ぐ", { timeout: 60_000 }, async () => {
+  fresh();
+  const taker = join(work, "take.mjs");
+  put(taker, `const { hold } = await import(${JSON.stringify(pathToFileURL(join(project, "scripts/job.ts")).href)});\nwhile (Date.now() < Number(process.argv[2])) {}\nhold();\n`);
+  const take = (owner, at) => new Promise((done) => spawn(process.execPath, [taker, String(at)], { env: { ...process.env, WAKARIUM_OWNER_PID: String(owner) }, stdio: "ignore" }).on("close", done));
+  const rounds = [];
+  for (let i = 0; i < 30; i++) {
+    put(LOCK, { pid: 2 ** 22 + 1, at: String(i) });
+    const start = Date.now() + 250;
+    rounds.push(await Promise.all([take(process.pid, start), take(process.ppid, start)]));
+  }
+  assert.deepEqual([rounds.filter((r) => r.every((code) => code === 0)).length, rounds.filter((r) => r.every((code) => code !== 0)).length], [0, 0], JSON.stringify(rounds));
+  assert.deepEqual(
+    readdirSync(project).filter((f) => f.startsWith("job.lock")),
+    ["job.lock"],
+  );
+  rmSync(LOCK);
+});
+
+test("番号が同じでも、開始時刻が違う持ち主は、終わったと見る", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async (env) => {
+      put(LOCK, { pid: process.ppid, started: "Mon Jan  1 00:00:00 2001", at: "0" });
+      const taken = await job("start", film);
+      assert.equal(taken.code, 0, taken.out);
+      assert.ok(json(LOCK).started);
+      extra.env = { ...env, WAKARIUM_OWNER_PID: String(process.ppid) };
+      assert.equal((await job("start", film)).code, 2, "開始時刻まで同じ持ち主が生きていれば、引き継がない");
+      extra.env = env;
+    });
+  }));
+
+test("JSX の波かっこの隣・共通の部品・読み込む JSON の、触れないことの言葉でも止まる", { skip: !existsSync(typescript) && "土台の pnpm install をしていない" }, () =>
+  engine(async (url) => {
+    fresh();
+    give({ avoid: ["秘密の棚"] });
+    await ordered(url, async () => {
+      await job("start", film);
+      await written(url);
+      const scene = join(at.src, "Scene02.tsx");
+      const part = join(project, "src/parts/Extra.tsx");
+      const data = join(at.src, "words.json");
+      const says = async () => (await step()).out;
+      try {
+        for (const code of ["export const T = ({ n }) => <b>秘密の棚{n}</b>;", "export const T = ({ n }) => <b>{n}秘密の棚</b>;", "export const T = ({ n }) => <b>{n}秘密の棚{n}です</b>;", "export const T = ({ n }) => <b>{n > 1}<i />秘密の棚</b>;"]) {
+          put(scene, `${code}\n`);
+          assert.match(await says(), /Scene02\.tsx の「秘密の棚」/, code);
+        }
+        put(scene, "// 秘密の棚\n");
+        put(part, "export const T = () => <b>秘密の棚</b>;\n");
+        assert.match(await says(), /src\/parts\/Extra\.tsx の「秘密の棚」/);
+        rmSync(part);
+        put(data, { labels: ["秘密の棚"] });
+        put(scene, 'import words from "./words.json";\nexport const T = () => <b>{words.labels[0]}</b>;\n');
+        assert.match(await says(), /words\.json の「秘密の棚」/);
+        put(data, { labels: ["取り置き"] });
+        assert.doesNotMatch(await says(), /絵に、触れないこと/);
+      } finally {
+        rmSync(part, { force: true });
+      }
+    });
+  }),
+);
+
+test("注文があるときは、付属の見本と同じ中身でも、短い検査にしない", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await job("start", film);
+      for (const f of ["design.json", "facts.md", "figures.tsx"]) cpSync(join(sample, f), join(at.src, f));
+      const state = JSON.parse((await step("--json")).out);
+      assert.equal(state.step, "design", JSON.stringify(state));
+    });
+  }));
+
+test("おまかせの題は、使った題と合う理由の行を返し、合う行が無ければ止まる", () =>
+  engine(async (url) => {
+    fresh();
+    give({ title: null });
+    await ordered(url, async () => {
+      const chosen = { field: "title", value: title, why: "問いの形" };
+      await job("start", film);
+      await written(url);
+      assert.match((await step()).out, /決めた物と理由が無い: title/);
+      put(at.decisions, [...DECIDED, { ...chosen, value: "使わなかった題" }]);
+      assert.match((await step()).out, /決めた物と理由が無い: title/);
+      put(at.decisions, [...DECIDED, chosen, { ...chosen, value: "使わなかった題" }]);
+      await script("title.ts", film);
+      assert.equal((await step("approve", "title", "--order")).code, 0);
+      await script("shots.ts", film, join(work, "frames"));
+      await step("done", "frames", said("無し"));
+      const { code, out } = await render();
+      assert.equal(code, 0, out);
+      assert.deepEqual(
+        json(RESULT).decisions.filter((d) => d.field === "title"),
+        [chosen],
+      );
     });
   }));

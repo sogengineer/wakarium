@@ -1,11 +1,11 @@
-/** 書き出した後に、注文の result.json を作る。値は道具が残した物から取る */
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+/** 書き出した後の、注文の result.json の中身を作る。値は道具が残した物から取る */
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { FPS } from "../src/parts/timeline.ts";
 import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
-import { readProgress, sha } from "./gate.ts";
-import { fileSha, writeResult } from "./job.ts";
+import { readProgress } from "./gate.ts";
+import { fileSha } from "./job.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */
@@ -22,7 +22,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
 
   const chosen = list<Decision>("decisions.json");
   const decisions = [
-    ...delegated(order, plan).flatMap((field) => chosen.filter((d) => d.field === field).slice(-1)),
+    ...delegated(order, plan).flatMap((field) => chosen.filter((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)).slice(-1)),
     ...(order.voice ? [] : [{ field: "voice", value: voice?.name ?? "", why: "注文が無指定なので、エンジンの一覧の初めの声" }]),
     ...(order.speed === null ? [{ field: "speed", value: String(speed), why: "注文が無指定なので、ふだんの速さ" }] : []),
   ];
@@ -34,7 +34,6 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     const two = String(timed.id).padStart(2, "0");
     const still = join(stills, `s${two}.jpg`);
     run("ffmpeg", ["-v", "error", "-y", "-ss", String((timed.from + timed.length - 2) / FPS), "-i", mp4, "-frames:v", "1", "-q:v", "3", still]);
-    const own = join(src, `Scene${two}.tsx`);
     return {
       scene_id: timed.id,
       role: scene.role,
@@ -43,11 +42,10 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
       caption: scene.lines.map((l) => l.caption).join(""),
       headline: scene.on_screen_text.headline,
       still: local(still),
-      content_sha: sha(JSON.stringify([scene.role, scene.lines, scene.on_screen_text, scene.visual_spec]), existsSync(own) ? readFileSync(own, "utf8") : ""),
     };
   });
 
-  writeResult({
+  return {
     outcome: "made",
     design_sha: fileSha(design),
     video: { path: local(mp4), sha256: fileSha(mp4), bytes: statSync(mp4).size, seconds: Number(seconds.toFixed(2)) },
@@ -58,5 +56,5 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     scenes,
     unchecked: [...ALWAYS_UNCHECKED, ...list<string>("unchecked.json")],
     error: null,
-  });
+  };
 };

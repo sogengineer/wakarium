@@ -4,10 +4,12 @@
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { secondsOf } from "./beats.ts";
 import { type Draft, mentions } from "./design.ts";
 import { type EngineDown, engineAt, type ListedVoice } from "./engine.ts";
 import { isMain, root, stop } from "./film.ts";
-import { TITLE } from "./rules.ts";
+import { ROLES, TITLE } from "./rules.ts";
+import { titleFaults } from "./speakable.ts";
 
 /** null は「おまかせ」（avoid と note だけは「無し」） */
 export type Order = {
@@ -114,6 +116,7 @@ export const faults = (given: unknown): Fault[] => {
     if (!isText(title) || /[\r\n]/.test(title)) say("title", "title が、改行の無い、空でない文字列でない");
     else if (len(title) < TITLE.min || len(title) > TITLE.max) say("title", `題が${len(title)}字（${TITLE.min}〜${TITLE.max}字）`);
     else if (!splittable(title)) say("title", `題を、1行${TITLE.line}字までの${TITLE.lines}行に、語の途中で切らずに分けられない`);
+    else for (const what of titleFaults(title)) say("title", `題の${what}`);
   }
   if (filled("voice")) {
     if (!isRecord(voice)) say("voice", "voice がオブジェクトでない");
@@ -147,13 +150,26 @@ export const orderedVoice = (order: Order, listed: ListedVoice[]): ListedVoice |
   return listed.find((v) => v.speaker === speaker && v.name === name) ?? null;
 };
 
-/** 作業フォルダの中の注文は、作るエージェントが自分で書ける。外にある物だけを、人の注文と見る */
+let seen: { path: string; text: string } | null = null;
+
+/**
+ * 作業フォルダの中の注文は、作るエージェントが自分で書ける。外にある物だけを、人の注文と見る。
+ * 読むのは、道具を1回流すたびに1度。途中で差し替わっても、始めに読んだ注文の番号と指紋を使い続ける。
+ */
 export const orderText = () => {
   const given = process.env.WAKARIUM_ORDER;
   if (!given) return null;
+  if (seen?.path === given) return seen.text;
   if (!existsSync(given)) stop(`注文のファイルが無い: ${given}`, 2, "order_invalid");
   if (!relative(realpathSync(root), realpathSync(resolve(given))).startsWith("..")) stop(`注文が、作業フォルダの中にある: ${given}\n次: 頼んだ側が、作業フォルダの外に置く`, 2, "order_invalid");
-  return readFileSync(given, "utf8");
+  seen = { path: given, text: readFileSync(given, "utf8") };
+  return seen.text;
+};
+/** 始めに読んだ後で、注文のファイルが変わったか */
+export const orderChanged = () => {
+  const text = orderText();
+  const path = process.env.WAKARIUM_ORDER;
+  return text !== null && (!path || !existsSync(path) || readFileSync(path, "utf8") !== text);
 };
 
 export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => {
@@ -224,30 +240,50 @@ export const badDecisions = (all: unknown): all is never => !Array.isArray(all) 
 export const badDifferences = (all: unknown) => !Array.isArray(all) || !all.every((d) => isRecord(d) && ["field", "asked", "did", "why"].every((k) => isText(d[k])) && (d.ref === null || isText(d.ref) || Number.isInteger(d.ref)));
 export const badUnchecked = (all: unknown) => !Array.isArray(all) || !all.every(isText);
 
+/**
+ * 題の場面は、題を読むだけで長さが決まる。check-design.ts と同じ式で見積もり、上限を超える題は台本の前に断る。
+ * 短い側は、読みに間を足せば直せるので見ない。
+ */
+export const titleTiming = (title: string, pace: number) => {
+  const seconds = secondsOf([{ speech: title }], pace);
+  const most = ROLES[0].sec[1];
+  return { seconds, fault: seconds > most ? `題を読むと約${seconds}秒で、題の場面の上限の${most}秒を超える。題を短くする` : null };
+};
+
 /** 頼む前の検査。エンジンが止まっていても、声のほかは済ませて返す */
 export const check = async (path: string) => {
   const errors: (Fault & { kind: string })[] = [];
   const voice: { checked: boolean; reason: string | null } = { checked: false, reason: null };
+  const title: { checked: boolean; reason: string | null; seconds: number | null } = { checked: false, reason: null, seconds: null };
   const { given, wrong } = existsSync(path) && statSync(path).isFile() ? parseOrder(readFileSync(path, "utf8")) : { given: null, wrong: [{ field: "", message: `注文のファイルが無い: ${path}` }] };
   errors.push(...wrong.map((w) => ({ kind: "order_invalid", ...w })));
   const orderId = isRecord(given) && isText(given.order_id) ? given.order_id : null;
   if (!wrong.length) {
     const order = given as Order;
     errors.push(...materialFaults(order).map((w) => ({ kind: "order_invalid", ...w })));
+    if (order.title === null) title.reason = "題はおまかせ";
     try {
-      const listed = await engineAt().voices();
+      const engine = engineAt();
+      const found = orderedVoice(order, await engine.voices());
       voice.checked = true;
-      if (!orderedVoice(order, listed)) errors.push({ kind: "voice_unavailable", field: "voice", message: order.voice ? `声の番号 ${order.voice.speaker} と名前「${order.voice.name}」の組が、エンジンの一覧に無い` : "エンジンの一覧に、声が無い" });
+      if (!found) errors.push({ kind: "voice_unavailable", field: "voice", message: order.voice ? `声の番号 ${order.voice.speaker} と名前「${order.voice.name}」の組が、エンジンの一覧に無い` : "エンジンの一覧に、声が無い" });
+      if (order.title !== null && found) {
+        const { seconds, fault } = titleTiming(order.title, await engine.pace({ speaker: found.speaker, speed: order.speed ?? DEFAULT_SPEED }));
+        Object.assign(title, { checked: true, seconds });
+        if (fault) errors.push({ kind: "order_invalid", field: "title", message: fault });
+      }
     } catch (e) {
-      voice.reason = (e as EngineDown).message;
+      const why = (e as EngineDown).message;
+      voice.reason ??= voice.checked ? null : why;
+      if (!title.checked && order.title !== null) title.reason = why;
     }
   }
-  return { ok: errors.length === 0, order_id: orderId, errors, voice, limits: LIMITS };
+  return { ok: errors.length === 0, order_id: orderId, errors, voice, title, limits: LIMITS };
 };
 
 if (isMain(import.meta.filename)) {
   const [act, path] = process.argv.slice(2);
-  const result = act === "check" && path ? await check(path) : { ok: false, order_id: null, errors: [{ kind: "internal", field: "", message: "使い方: node order.ts check <order.json>" }], voice: { checked: false, reason: null }, limits: LIMITS };
+  const result = act === "check" && path ? await check(path) : { ok: false, order_id: null, errors: [{ kind: "internal", field: "", message: "使い方: node order.ts check <order.json>" }], voice: { checked: false, reason: null }, title: { checked: false, reason: null, seconds: null }, limits: LIMITS };
   console.log(JSON.stringify(result));
   process.exit(result.ok ? 0 : 1);
 }

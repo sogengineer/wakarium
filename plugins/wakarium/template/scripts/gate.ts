@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
@@ -19,7 +20,8 @@ export const contentOf = (film: string) => {
   return sha(...[design, figures].map((f) => (existsSync(f) ? readFileSync(f, "utf8").replaceAll("\r\n", "\n") : "")));
 };
 /** 名で見分けると、自分の動画に sample と付けるだけで、利用者の了承を飛ばせてしまう */
-const isSample = (film: string) => contentOf(film) === SAMPLE;
+/** 注文で作るのは人に渡す動画なので、同じ中身でも短い検査にしない */
+const isSample = (film: string) => orderText() === null && contentOf(film) === SAMPLE;
 
 export const shaOf = (path: string) => (existsSync(path) ? sha(readFileSync(path)) : null);
 
@@ -45,6 +47,12 @@ export const inputsOf = (film: string) => {
   const read = importsIn(code).flatMap(([, to]) => (existsSync(to) && statSync(to).isFile() ? [to] : []));
   const used = new Set([...filesIn(images), ...code, ...read, design, ...filesIn(voice)].sort());
   return sha(...[...used].flatMap((f) => [relative(root, f), readFileSync(f)]));
+};
+
+/** 書き出した後に result.json へ写す物。絵は変わらないので、コマの指紋には入れない */
+export const notesOf = (film: string) => {
+  const found = ["decisions.json", "differences.json", "unchecked.json"].map((f) => join(paths(film).src, f)).filter((f) => existsSync(f));
+  return found.length ? sha(...found.flatMap((f) => [relative(root, f), readFileSync(f)])) : null;
 };
 
 export const titleText = (design: Design) => JSON.stringify([design.scenes[0].title_lines, design.scenes[0].on_screen_text]);
@@ -144,8 +152,41 @@ const checkImports = (film: string) => {
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
-/** 絵の部品に直に書いた、画面に出る文（引用符の中と、タグに挟まれた文） */
-const writtenIn = (code: string) => [...code.matchAll(TEXT_OR_COMMENT)].flatMap(([, quoted, template]) => quoted?.slice(1, -1) ?? template?.slice(1, -1) ?? []).concat([...code.replace(TEXT_OR_COMMENT, "").matchAll(/>([^<>{}]+)</g)].map(([, text]) => text));
+/** 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。読み込み先の名前は除く */
+const writtenIn = (file: string) => {
+  const text = readFileSync(file, "utf8");
+  const out: string[] = [];
+  if (file.endsWith(".json")) {
+    JSON.parse(text, (_, value) => {
+      if (typeof value === "string") out.push(value);
+      return value;
+    });
+    return out;
+  }
+  if (file.endsWith(".css")) return [...text.matchAll(TEXT_OR_COMMENT)].flatMap(([, quoted]) => quoted?.slice(1, -1) ?? []);
+  const ts: typeof import("typescript") = createRequire(join(root, "package.json"))("typescript");
+  const visit = (node: import("typescript").Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+    if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) out.push(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  return out;
+};
+
+const avoidedInPictures = (film: string, avoid: string[]) => {
+  if (!avoid.length) return null;
+  const code = codeOf(film);
+  const data = importsIn(code).flatMap(([, to]) => (to.endsWith(".json") && existsSync(to) ? [to] : []));
+  try {
+    const found = [...new Set([...code, ...data])].flatMap((f) => writtenIn(f).flatMap((t) => avoided(t, avoid).map((w) => `${relative(root, f)} の「${w}」`)));
+    return found.length ? `絵に、触れないことの言葉がある: ${[...new Set(found)].join("、")}\n次: 絵の文を直す` : null;
+  } catch (e) {
+    /** 部品を入れる前は読めない。絵を描き始める前なら、書き出しの前にもう一度ここを通る */
+    if ((e as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND") return code.some((f) => inside(paths(film).src, f)) ? "絵の文を読むのに、部品が要る\n次: このフォルダで pnpm install" : null;
+    return `絵が読み込む文を読めない: ${(e as Error).message}\n次: 直す`;
+  }
+};
 
 /** 設計図の外で、注文に沿うかを見る。書き出しの前に止まる */
 const checkOrder = (film: string) => {
@@ -158,15 +199,13 @@ const checkOrder = (film: string) => {
   if (badDecisions(decided)) return `${decisions} が [{ "field", "value", "why" }] の並びでない\n次: 直す`;
   if (badDifferences(differences)) return 'differences.json が [{ "field", "ref", "asked", "did", "why" }] の並びでない\n次: 直す';
   if (badUnchecked(unchecked)) return "unchecked.json が文の並びでない\n次: 直す";
-  const open = delegated(order, plan).filter((field) => !(decided as Decision[]).some((d) => d.field === field));
+  /** 題は、決めた値が使った題と同じ行が要る。ほかの欄は、値を機械で比べられない */
+  const open = delegated(order, plan).filter((field) => !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
   if (open.length) return `おまかせで決めた物と理由が無い: ${open.join("、")}\n次: ${decisions} に書く`;
   /** check-design.ts も同じ照らしをするが、付属の見本と同じ中身では短い検査になるので、ここでも見る */
   const wrong = against(plan, order, differences as Difference[]);
   if (wrong.length) return `注文に沿わない: ${wrong.join("、")}\n次: 設計図を直す`;
-  const spoken = codeOf(film)
-    .filter((f) => inside(src, f))
-    .flatMap((f) => writtenIn(readFileSync(f, "utf8")).flatMap((t) => avoided(t, order.avoid ?? []).map((w) => `${relative(root, f)} の「${w}」`)));
-  return spoken.length ? `絵に、触れないことの言葉がある: ${[...new Set(spoken)].join("、")}\n次: 絵の文を直す` : null;
+  return avoidedInPictures(film, order.avoid ?? []);
 };
 
 const CHECK = "node scripts/step.ts";
@@ -285,6 +324,7 @@ const STEPS: Step[] = [
       if (!existsSync(made)) return "どの設計図と声から作った MP4 か分からない";
       const m = readJson<Made>(made);
       if (m.inputs !== inputsOf(film) || m.mp4 !== shaOf(mp4)) return "MP4 が古い。書き出した後に、設計図か声か絵が変わった";
+      if ((m.notes ?? null) !== notesOf(film)) return "書き出した後に、決めた物・注文と違う所・確かめていないことが変わった";
       return (m.order ?? null) === orderSha() ? null : "MP4 を書き出した後に、注文が変わった";
     },
     next: (film) => `node scripts/render.ts ${film}`,

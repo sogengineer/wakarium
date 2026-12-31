@@ -10,7 +10,7 @@ export const findBrowser = (project = root) => {
 };
 export const browserPath = () => {
   const found = findBrowser();
-  if (!found) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで pnpm exec remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
+  if (!found) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで pnpm exec remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）", 2, "requirement_missing");
   return found;
 };
 

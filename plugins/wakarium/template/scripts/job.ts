@@ -4,13 +4,13 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { isMain, paths, root, stop } from "./film.ts";
 import { list, record } from "./gate.ts";
-import { DEFAULT_SPEED, materialFaults, type Order, orderedVoice, orderText, parseOrder } from "./order.ts";
+import { DEFAULT_SPEED, materialFaults, type Order, orderedVoice, orderText, parseOrder, titleTiming } from "./order.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
 const PHASE_OF: Record<string, (typeof PHASES)[number]> = {
@@ -69,33 +69,102 @@ const owner = () => {
   }
   return process.ppid;
 };
-const alive = (pid: number) => {
+type Lock = { pid?: number; started?: string; at?: string };
+/** 番号は使い回されるので、開始時刻と合わせて、同じプロセスかを見る。読めなければ undefined */
+const startedAt = (pid: number) => {
+  try {
+    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+};
+const alive = ({ pid, started }: Lock) => {
+  if (!pid || pid <= 1) return false;
   try {
     process.kill(pid, 0);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
+  }
+  const now = started ? startedAt(pid) : undefined;
+  return now === undefined || now === started;
+};
+const mineIs = (lock: Lock, me: Lock) => lock.pid === me.pid && (!lock.started || !me.started || lock.started === me.started);
+const myself = (): Lock => {
+  const pid = owner();
+  return { pid, started: startedAt(pid) };
+};
+const textOf = (path: string) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+};
+const lockIn = (text: string | null): Lock => {
+  try {
+    return JSON.parse(text ?? "") ?? {};
+  } catch {
+    return {};
+  }
+};
+/** 中身ごと1度に作る。先にあれば false。作ってから書くと、空の物を読んだ相手が、持ち主なしと見る */
+const create = (from: string, to: string) => {
+  try {
+    linkSync(from, to);
     return true;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    return false;
   }
 };
-const holder = () => readOr<{ pid: number }>(LOCK)?.pid;
-const heldByOther = (mine: number) => {
-  const pid = holder();
-  return pid !== undefined && pid !== mine && alive(pid) ? pid : null;
+const heldByOther = (me: Lock) => {
+  const lock = lockIn(textOf(LOCK));
+  return !mineIs(lock, me) && alive(lock) ? lock.pid : null;
 };
-/** 同じ作業フォルダを、2つの実行で同時に書かない。前の持ち主が終わっていれば引き継ぐ */
+
+/**
+ * 同じ作業フォルダを、2つの実行で同時に書かない。前の持ち主が終わっていれば引き継ぐ。
+ * 引き継ぎは、古い lock の中身ごとに1つしか作れない権利を取った物だけがする。
+ */
 export const hold = () => {
-  const mine = owner();
-  const body = JSON.stringify({ pid: mine, at: new Date().toISOString() });
-  try {
-    writeFileSync(LOCK, body, { flag: "wx" });
-  } catch {
-    const other = heldByOther(mine);
-    if (other) stop(`この作業フォルダは、ほかの実行（プロセス ${other}）が使っている\n次: その実行が終わるのを待つか、別の作業フォルダを使う`, 2, "internal");
-    writeFileSync(LOCK, body);
+  const me = myself();
+  const mine = `${LOCK}.${process.pid}.part`;
+  writeFileSync(mine, JSON.stringify({ ...me, at: new Date().toISOString() }));
+  const refuse = (pid?: number): never => {
+    rmSync(mine, { force: true });
+    return stop(`この作業フォルダは、ほかの実行（プロセス ${pid}）が使っている\n次: その実行が終わるのを待つか、別の作業フォルダを使う`, 2, "internal");
+  };
+  const claims = () => readdirSync(root).filter((f) => f.startsWith("job.lock.after-"));
+  while (!create(mine, LOCK)) {
+    const seen = textOf(LOCK);
+    if (seen === null) continue;
+    const holder = lockIn(seen);
+    if (mineIs(holder, me)) break;
+    if (alive(holder)) refuse(holder.pid);
+    let key = textSha(seen) as string;
+    let claim = `${LOCK}.after-${key.slice(0, 16)}`;
+    /** 権利を取った所で落ちた実行があれば、その次の権利を取り合う */
+    while (!create(mine, claim)) {
+      const text = textOf(claim);
+      if (text === null) break;
+      const other = lockIn(text);
+      if (!mineIs(other, me) && alive(other)) refuse(other.pid);
+      key = textSha(key + text) as string;
+      claim = `${LOCK}.after-${key.slice(0, 16)}`;
+    }
+    /** 権利を取る前に、ほかが引き継ぎ終えていれば、lock はもう別の中身 */
+    if (textOf(LOCK) !== seen) {
+      rmSync(claim, { force: true });
+      continue;
+    }
+    renameSync(mine, LOCK);
+    for (const f of claims()) rmSync(join(root, f), { force: true });
+    return;
   }
+  rmSync(mine, { force: true });
 };
 export const release = () => {
-  if (holder() === owner()) rmSync(LOCK, { force: true });
+  if (mineIs(lockIn(textOf(LOCK)), myself())) rmSync(LOCK, { force: true });
 };
 
 type Status = { version: 1; order_id: string | null; order_sha: string | null; film: string; step: string; done: string[]; scenes_total: number | null; scenes_done: number | null; updated_at: string };
@@ -120,7 +189,7 @@ const startedWith = (film: string) => readOr<Progress>(paths(film).progress)?.jo
 /** 注文の作業を始めたフォルダだけに書く。ほかの実行が使っている間は、上書きしない */
 export const writeStatus = (film: string, phase?: (typeof PHASES)[number]) => {
   /** 注文が変わった後は、始め直すまで、前の注文の様子を残す */
-  if (orderText() === null || startedWith(film) !== textSha(orderText()) || heldByOther(owner())) return;
+  if (orderText() === null || startedWith(film) !== textSha(orderText()) || heldByOther(myself())) return;
   const key = phase ? null : (list(film).first?.key ?? null);
   const step = phase ?? (key === null ? "rendering" : key === "design" && !existsSync(paths(film).design) ? "reading" : (PHASE_OF[key] ?? "drawing"));
   const done = !phase && key === null ? [...PHASES] : PHASES.slice(0, PHASES.indexOf(step));
@@ -135,14 +204,22 @@ export const failure = (kind: Failure, message: string, field: string | null = n
   release();
 };
 
-/** 注文が変わったら、台本から後は全部作り直す。前の物は、消さずに previous/ へ移す */
+/** 注文が変わったら、題材と事実の表から全部作り直す。前の物は、消さずに previous/ へ移す */
 const setAside = (film: string, used: string) => {
   const { src, voice, mp4, poster, made, still } = paths(film);
   const to = join(root, "previous", `${film}-${used.slice(0, 8)}-${Date.now()}`);
   mkdirSync(to, { recursive: true });
-  const kept = ["brief.md", "facts.md"].map((f) => join(src, f));
   const inSrc = existsSync(src) ? readdirSync(src).map((f) => join(src, f)) : [];
-  for (const path of [...inSrc, voice, mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path) && !kept.includes(path)) renameSync(path, join(to, path === voice ? "voice" : basename(path)));
+  for (const path of [...inSrc, voice, mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path)) renameSync(path, join(to, path === voice ? "voice" : basename(path)));
+};
+
+/** 手で書いた JSON が壊れていると、様子を数えられない。結果や開始の返事は、それで止めない */
+const tryStatus = (film: string) => {
+  try {
+    writeStatus(film);
+  } catch (e) {
+    console.error(`status.json を更新できない: ${(e as Error).message}`);
+  }
 };
 
 const start = async (film: string) => {
@@ -155,8 +232,9 @@ const start = async (film: string) => {
     process.exit(1);
   };
   const sha = textSha(text) as string;
-  const done = readOr<{ outcome: string; order_sha: string }>(RESULT);
-  const finished = done?.outcome === "made" && done.order_sha === sha;
+  const done = readOr<{ outcome: string; order_sha: string; video: { path: string; sha256: string } | null }>(RESULT);
+  const video = done?.outcome === "made" && done.order_sha === sha && done.video ? join(root, done.video.path) : null;
+  const finished = video !== null && existsSync(video) && fileSha(video) === done?.video?.sha256;
   if (!finished) rmSync(RESULT, { force: true });
   const { given, wrong } = parseOrder(text);
   if (wrong.length) fail("order_invalid", wrong.map((w) => w.message).join("、"), wrong[0].field);
@@ -171,19 +249,24 @@ const start = async (film: string) => {
   if (!found) fail("voice_unavailable", "注文の声の番号と名前の組が、エンジンの一覧に無い", "voice");
   const voice = { speaker: (found as { speaker: string }).speaker, speed: order.speed ?? DEFAULT_SPEED, engine: await engine.name().catch(down) };
 
+  /** 速さで場面の長さの検査が変わるので、台本を書く前に決めて測る。check-design.ts --fill が設計図へ写す */
+  const path = join(paths(film).src, "voice.json");
+  const kept = readOr<typeof voice & { beats_per_sec: number }>(path);
+  /** 測り直すと値が少し揺れ、続きからのたびに場面の秒が変わる。同じ声なら、前の値を使う */
+  const same = kept?.speaker === voice.speaker && kept.speed === voice.speed && kept.engine === voice.engine;
+  const pace = same ? kept.beats_per_sec : await engine.pace(voice).catch(down);
+  const slow = order.title === null ? null : titleTiming(order.title, pace).fault;
+  if (slow) fail("order_invalid", slow, "title");
+
   const before = readOr<Status>(STATUS);
   const used = before && (startedWith(before.film) ?? before.order_sha);
   if (before && used && used !== sha) setAside(before.film, used);
   const { src } = paths(film);
   mkdirSync(src, { recursive: true });
-  /** 速さで場面の長さの検査が変わるので、台本を書く前に決めて測る。check-design.ts --fill が設計図へ写す */
-  const path = join(src, "voice.json");
-  const kept = readOr<typeof voice>(path);
-  /** 測り直すと値が少し揺れ、続きからのたびに場面の秒が変わる。同じ声なら、前の値を使う */
-  if (kept?.speaker !== voice.speaker || kept.speed !== voice.speed || kept.engine !== voice.engine) writeFileSync(path, `${JSON.stringify({ ...voice, beats_per_sec: await engine.pace(voice).catch(down) })}\n`);
+  if (!same || !existsSync(path)) writeFileSync(path, `${JSON.stringify({ ...voice, beats_per_sec: pace })}\n`);
   writeFileSync(join(src, "banned.txt"), (order.avoid ?? []).map((w) => `${w}\n`).join(""));
   record(film, "job", { at: new Date().toISOString(), sha });
-  writeStatus(film);
+  tryStatus(film);
   console.log(JSON.stringify({ ok: true, film, order_id: order.order_id, material_dir: order.material_dir, finished }));
 };
 
@@ -199,8 +282,8 @@ if (isMain(import.meta.filename)) {
     if (!DECLARED.includes(kind as Failure) || !file || !existsSync(file)) stop(usage);
     if (orderText() === null) stop("注文が渡されていない（環境変数 WAKARIUM_ORDER）", 2, "order_invalid");
     hold();
-    writeStatus(film);
     failure(kind as Failure, readFileSync(file, "utf8").trim());
     console.log(`失敗を残した: ${kind} → ${RESULT}`);
+    tryStatus(film);
   } else stop(usage);
 }

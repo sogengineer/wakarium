@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
-import { paths, readJson, root, scenesOf, stop } from "./film.ts";
-import { inputsOf, orderSha, pass, readProgress, shaOf, typecheck } from "./gate.ts";
-import { type Failure, failure, hold, release, writeStatus } from "./job.ts";
-import { readOrder } from "./order.ts";
+import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
+import { inputsOf, notesOf, orderSha, pass, readProgress, shaOf, typecheck } from "./gate.ts";
+import { FAILURES, type Failure, failure, hold, RESULT, release, writeResult, writeStatus } from "./job.ts";
+import { orderChanged, orderText, readOrder } from "./order.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
 import { browserPath } from "./stage.ts";
@@ -15,19 +15,29 @@ import { takeTitle } from "./title.ts";
 
 const [film] = process.argv.slice(2);
 if (!film) stop("使い方: node scripts/render.ts <動画の名前>");
-pass(film, "render");
+/**
+ * 注文で作るときは、書き出しを始めた時点で前の結果を消し、どこで止まっても失敗を result.json に残して lock を放す。
+ * 残すと、MP4 が無いのに、前の made が読まれる。
+ */
+if (orderText() !== null) {
+  hold();
+  rmSync(RESULT, { force: true });
+  let thrown = "";
+  process.on("uncaughtExceptionMonitor", (e) => {
+    thrown = e.message;
+  });
+  process.on("exit", (code) => {
+    if (code !== 0) failure(Object.hasOwn(FAILURES, stopped.kind) ? (stopped.kind as Failure) : "internal", thrown || stopped.why || "書き出しが途中で止まった");
+  });
+}
 const order = readOrder();
-if (order) hold();
+pass(film, "render");
 writeStatus(film, "rendering");
-/** 注文で作るときは、書き出しで止まった理由も result.json に残す */
-const fail: (kind: Failure, why: string, code?: number) => never = (kind, why, code = 2) => {
-  if (order) failure(kind, why);
-  return stop(why, code);
-};
 typecheck(film);
 
 const { entry, manifest, still, made, mp4: out, poster } = paths(film);
 const inputs = inputsOf(film);
+const notes = notesOf(film);
 const scenes = scenesOf(film);
 const browser = browserPath();
 const image = await takeTitle(film);
@@ -42,7 +52,7 @@ const raw = join(scratch, "raw.mp4");
 
 const run = (cmd: string, args: string[]) => {
   const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
-  if (r.status !== 0) fail("internal", `${cmd} が失敗した\n${(r.error?.message || r.stderr || r.stdout).slice(-1500)}`, 1);
+  if (r.status !== 0) stop(`${cmd} が失敗した\n${(r.error?.message || r.stderr || r.stdout).slice(-1500)}`, 1);
   return r;
 };
 
@@ -62,7 +72,11 @@ const before = statSync(out).size;
 if (before > limit) {
   const sec = totalFrames(scenes) / FPS;
   const rate = Math.floor((limit * 0.95 * 8) / sec - 165_000);
-  if (rate < 100_000) fail("too_large", `${(limit / 1e6).toFixed(1)} MB には、字が読める画質で収まらない（${sec.toFixed(0)}秒）\n次: 動画を短くするか、上限を上げる`);
+  if (rate < 100_000) {
+    /** 上限を超える MP4 を残すと、頼んだ側が受け取ってしまう */
+    rmSync(out);
+    stop(`${(limit / 1e6).toFixed(1)} MB には、字が読める画質で収まらない（${sec.toFixed(0)}秒）\n次: 動画を短くするか、上限を上げる`, 2, "too_large");
+  }
   const small = join(scratch, "small.mp4");
   const pass2 = ["-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-b:v", String(rate), "-pix_fmt", "yuv420p", "-passlogfile", join(scratch, "pass")];
   run("ffmpeg", ["-v", "error", "-y", "-i", out, ...pass2, "-pass", "1", "-an", "-f", "null", "-"]);
@@ -95,10 +109,9 @@ if (!checks.every(([, ok]) => ok)) {
   /** 上限を超える MP4 を残すと、頼んだ側が受け取ってしまう */
   if (statSync(out).size > limit) {
     rmSync(out);
-    fail("too_large", `詰めても ${(limit / 1e6).toFixed(1)} MB に収まらない`, 1);
+    stop(`詰めても ${(limit / 1e6).toFixed(1)} MB に収まらない`, 1, "too_large");
   }
-  fail(
-    "internal",
+  stop(
     `書き出した MP4 が検査に通らない: ${checks
       .filter(([, ok]) => !ok)
       .map(([what]) => what)
@@ -106,16 +119,22 @@ if (!checks.every(([, ok]) => ok)) {
     1,
   );
 }
-if (inputsOf(film) !== inputs) {
+if (inputsOf(film) !== inputs || notesOf(film) !== notes) {
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 }
+const result = order ? madeResult(film, order, Number(format.duration), run) : null;
+/** 別の注文に差し替わっていれば、できた物はその注文の動画ではない */
+if (orderChanged()) {
+  for (const f of [out, poster]) rmSync(f, { force: true });
+  stop("書き出している間に注文が変わったので、MP4 を消した\n次: node scripts/job.ts start からやり直す", 1);
+}
 const { voice } = readJson<Manifest>(manifest).lines[0];
-const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha() };
+const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha(), notes };
 writeFileSync(made, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`使った物の指紋 → ${made}`);
-if (order) {
-  madeResult(film, order, Number(format.duration), run);
+if (result) {
+  writeResult(result);
   writeStatus(film);
   release();
 }

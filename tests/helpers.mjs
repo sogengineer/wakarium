@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,6 +89,7 @@ export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
   }
 };
 
+export const typescript = join(process.env.TEMPLATE_NODE_MODULES ?? join(plugin, "template/node_modules"), "typescript");
 const tool = (path, body) => {
   writeFileSync(path, `#!${process.execPath}\n${body}`);
   chmodSync(path, 0o755);
@@ -100,7 +101,7 @@ export const fakeRenderer = (project) => {
     ["bundler", "const { mkdtempSync, writeFileSync } = require('node:fs');exports.bundle = async ({ outDir }) => { const to = outDir ?? mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-')); writeFileSync(to + '/index.html', ''); return to; };"],
     [
       "renderer",
-      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
+      "const { appendFileSync, writeFileSync } = require('node:fs');exports.openBrowser = async () => ({ close: async () => {} });exports.selectComposition = async () => ({});exports.renderStill = async ({ output, onBrowserLog }) => { if (process.env.FAKE_THROW) throw new Error(process.env.FAKE_THROW); if (process.env.FAKE_SWAP) { const [from, to] = process.env.FAKE_SWAP.split('\\n'); writeFileSync(to, require('node:fs').readFileSync(from)); } writeFileSync(output, 'still'); if (process.env.FAKE_TOUCH) appendFileSync(process.env.FAKE_TOUCH, '\\n'); if (process.env.FAKE_FOUND) onBrowserLog?.({ type: 'log', text: 'PROBE ' + JSON.stringify({ found: [process.env.FAKE_FOUND] }) }); };",
     ],
   ]) {
     mkdirSync(join(lib, "@remotion", name), { recursive: true });
@@ -109,6 +110,8 @@ export const fakeRenderer = (project) => {
   }
   mkdirSync(join(lib, "typescript/bin"), { recursive: true });
   writeFileSync(join(lib, "typescript/bin/tsc"), "");
+  /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
+  if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
   tool(join(lib, ".bin/remotion"), "process.getBuiltinModule('fs').writeFileSync(process.argv[5], 'raw');");
   const bin = join(project, "fake-bin");

@@ -114,4 +114,4 @@ export type Progress = {
 };
 
 /** out/<動画の名前>.json */
-export type Made = { inputs: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null };
+export type Made = { inputs: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null; notes?: string | null };

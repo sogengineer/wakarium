@@ -37,6 +37,8 @@ const items = [
 ];
 const missing = items.filter((i) => !i.ok).map((i) => i.name);
 const kind = missing.some((n) => n !== "engine") ? "requirement_missing" : "voice_engine_down";
-const error = missing.length ? { kind, field: null, message: `足りない物: ${missing.join("、")}` } : null;
+/** ブラウザは勝手に取りに行かないので、新しい作業フォルダでは、呼ぶ側が場所を渡す */
+const hint = missing.includes("browser") ? "。呼ぶ側が、手元の Chrome Headless Shell の場所を環境変数 FILM_BROWSER で渡す" : "";
+const error = missing.length ? { kind, field: null, message: `足りない物: ${missing.join("、")}${hint}` } : null;
 console.log(JSON.stringify({ ok: !error, items, error }));
 process.exit(error ? 1 : 0);

@@ -5,7 +5,8 @@ import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import { type Draft, type DraftImage, type DraftScene, forgotten, unsettled } from "./design.ts";
 import { against, type Difference, type Order, readOrder } from "./order.ts";
-import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, ORDERED_SCENE_AIM, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONGEST_SEC, ORDERED_SCENE_AIM, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
+import { numberFault, RUBY, spokenFaults, unclear, WHICH } from "./speakable.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -26,22 +27,6 @@ if (designs.length === 0) {
 const POINT_NUMBERS = Array.from({ length: KEY_POINTS.max }, (_, i) => String(i + 1));
 const POINTS = ["導入", ...POINT_NUMBERS, "まとめ"];
 const ORDER: (string | undefined)[] = ROLES.map((r) => r.role);
-/** 向きを言う「内側」などは、指す先がはっきりしている */
-const WHO = /(?<![内外両片右左裏表北南東西上下])側|こちら|そちら|あちら|向こう/g;
-const WHICH = /(?:これ|それ|あれ)(?!ぞれ|から|でも|まで|ら)/g;
-/** 字幕には、ひらがなの読み仮名と、英字の読みを添えてよい。声の文では二重に読まれるので、どちらも許さない */
-const RUBY = /[（(][ぁ-ゖー]+[)）]|(?<=[A-Za-z0-9][+#&!.*-]*)[（(][ァ-ヶー・]+[)）]/g;
-/** 耳で聞く文に、確かに要らない形だけ。「・」や数字は、文の中なら名前や年に使う */
-const SPOKEN = [
-  { name: "括弧書き", found: /[（([［【〔]/, fix: "独立した短い文にするか、画面に出す" },
-  { name: "箇条書きの記号", found: /^\s*(?:[・●■◆▪•※＊*①-⑳]|[-－–]\s|[\d０-９]+[.)．）](?![\d０-９]))/m, fix: "文にする" },
-  { name: "コードの断片", found: /`|=>|[=!<>]=|&&|\|\||[{}]|::|(?<![\w-])--[a-z]|[A-Za-z0-9]_[A-Za-z0-9]/, fix: "役目を言い、コードは画面に出す" },
-];
-/** 日付と、英字や「第」に続く番号（規格・型番）は、量でないので丸められない */
-const NAMED_NUMBER = /\d{4}([/.])\d{1,2}\1\d{1,2}(?!\d)|(?:[A-Za-z][\s-]?|第)\d[\d.,:-]*/g;
-const THOUSANDS = /^\d{1,3}(?:,\d{3})+/;
-/** 2桁以上か小数の数が、単位を付けて3つ以上並ぶ形。月や年代、章の並びは、聞いて分かる */
-const NUMBER_ROW = new RegExp(String.raw`(?:(?:\d{${NUMBER_ROW_SIZE.digits},}(?:\.\d+)?|\d\.\d+)(?![年月日時代章節条巻号番])[^\d\s、・,./]{1,4}[、・]\s*[^\d、・,./]{0,6}){${NUMBER_ROW_SIZE.count - 1},}(?:\d{${NUMBER_ROW_SIZE.digits},}|\d\.\d)`);
 const LINKS: (string | null | undefined)[] = ["だから", "でも", "たとえば", "すると", "次に"];
 /** 前の場面との関係が、耳で分かる文の始まり。前を指す「その」「この」も、つながりとして数える */
 const JOINT =
@@ -136,15 +121,13 @@ const checkHeading = (say: Say, isTitle: boolean, headline: string, subtext: str
 };
 
 const checkSpoken = (say: Say, id: string, text: string) => {
-  for (const { name, found, fix } of SPOKEN) if (found.test(text)) say(`${id} の声に${name}がある。${fix}「${text}」`);
+  for (const what of spokenFaults(text)) say(`${id} の${what}`);
 };
 
 /** 読みの文では規格名の英字もかなになり、番号と量を見分けられないので、字幕だけを見る */
 const checkNumbers = (say: Say, id: string, text: string) => {
-  const plain = text.normalize("NFKC").replace(NAMED_NUMBER, "番号");
-  const long = [...plain.matchAll(/\d[\d,.]*/g)].filter((m) => m[0].replace(/\D/g, "").length >= LONG_NUMBER_DIGITS && (THOUSANDS.test(m[0]) || /^(?![号番])[\p{sc=Han}ァ-ヶ%]/u.test(plain.slice(m.index + m[0].length))));
-  if (long.length) say(`${id} の声に桁の多い数がある。「約1万」のように丸め、細かい値は画面に出す「${long.join("・")}」`);
-  else if (NUMBER_ROW.test(plain)) say(`${id} の声に数が並んでいる。違いを1つ言い、数は画面に出す「${text}」`);
+  const what = numberFault(text);
+  if (what) say(`${id} の${what}`);
 };
 
 const checkLines = (say: Say, s: DraftScene, ids: Set<string>) => {
@@ -191,7 +174,7 @@ const checkScene = (say: Say, s: DraftScene, before: DraftScene | undefined, ids
   if (!LINKS.includes(s.link) && !(opens && s.link === null)) say(`link「${s.link}」`);
   if (before?.link === "次に" && s.link === "次に") say("「次に」が続いている");
 
-  for (const [w] of [text, headline, subtext].join(" ").matchAll(WHO)) say(`だれ・どれのことか分からない「${w}」。名前で言う`);
+  for (const what of unclear([text, headline, subtext].join(" "))) say(what);
   if (!s.message) say("message が無い");
   for (const f of s.fact_ids ?? []) if (f !== EXAMPLE && !facts.has(f)) say(`事実の番号 ${f} が表に無い`);
   if (place <= 2 && (s.fact_ids ?? []).includes(EXAMPLE)) say("具体例が、概要より前か途中に出ている");
