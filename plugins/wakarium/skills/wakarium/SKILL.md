@@ -94,9 +94,15 @@ The environment variable `WAKARIUM_ORDER` names a JSON file. The person already 
 | `title` | Use it without changing one character, and only choose where the line breaks. Leave `audit.title_options` empty. If it claims more than the facts do, keep it and write that in `differences.json` |
 | `voice`, `speed` | `job.ts start` has already chosen and measured them. `check-design.ts --fill` writes them into the plan. Do not run `voice.ts try` or `pace` |
 
-**Start.** The caller names the project folder. If it does not exist yet, make it with `node <root>/tools/new-project.ts <new folder>`; if it has `status.json`, keep it and resume. Then, inside it:
+**Start.** The caller names the project folder and passes `FILM_BROWSER`, the path of a headless Chrome shell, because a new folder has none and you do not download one.
 
-1. `node scripts/job.ts start <name>`. It checks the order, the material and the voice, and writes `status.json`. If it fails, it has written `result.json`: stop there. Run it again after the order changes; it moves the old script and everything made from it to `previous/`.
+- The folder does not exist: make it with `node <root>/tools/new-project.ts <new folder>`.
+- It exists without `status.json`: an earlier start failed. Use the folder as it is and start again.
+- It has `status.json`: keep it and resume, with the film name in its `film` field.
+
+Then, inside it:
+
+1. `node scripts/job.ts start <name>`. It checks the order, the material and the voice, and writes `status.json`. If it fails, it has written `result.json`: stop there. If it prints `"finished": true`, check that `result.json` says `made`, and end. Run it again after the order changes; it moves `brief.md`, `facts.md`, the script and everything made from them to `previous/`.
 2. `node scripts/preflight.ts`. Install nothing but the project's own parts (`pnpm install`). If something else is missing, fail with `requirement_missing`.
 
 **Decisions.** Write what you decided, with the reason, in `src/films/<name>/decisions.json` as `[{ "field", "value", "why" }]`. One entry for each of `audience.who`, `audience.knows`, `message`, `include`, `title` and `example` that is `null` in the order, one for `length`, and one for `pictures` when a name has no picture. The voice and speed are written for you. The render stops while an entry is missing.
