@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Design, Manifest } from "./design.ts";
+import { engineAt } from "./engine.ts";
 import { paths, readJson, stop } from "./film.ts";
 import { imagesOf, inputsOf, list, narrationOf, orderSha, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.ts";
-import { DEFAULT_SPEED, type Decision, readOrder } from "./order.ts";
+import { hold, writeStatus } from "./job.ts";
+import { DEFAULT_SPEED, type Decision, orderedVoice, readOrder } from "./order.ts";
 
 const USAGE = `使い方:
   node scripts/step.ts <動画の名前>                              どこまで済み、次に何が足りないか
@@ -13,6 +15,11 @@ const USAGE = `使い方:
   言葉は、先にファイルへ書く（命令に直に書くと、シェルが中の記号を実行することがある）`;
 
 const [film, act, what, file] = process.argv.slice(2);
+/** 頼んだプログラムが読むので、思わぬ失敗も JSON で返す */
+if (process.argv.includes("--json"))
+  process.on("uncaughtException", (e) => {
+    stop(e.message, 2);
+  });
 if (!film || !/^[\w-]+$/.test(film)) stop(USAGE);
 const { src, design, still, manifest } = paths(film);
 if (!existsSync(src)) stop(`${src} が無い\n次: brief.md と facts.md をそこに書く`);
@@ -33,7 +40,9 @@ const decided = (field: string, value: string) => {
   );
   return `注文の ${field}: おまかせ。決めた物「${value}」`;
 };
-const GRANTS: Record<string, () => string> = {
+/** 注文で認めた声の名前と条件。記録に残し、result.json に写す */
+let granted: { name?: string; license?: string | null } = {};
+const GRANTS: Record<string, () => string | Promise<string>> = {
   title: () => {
     const now = plan().meta.title;
     if (!order || order.title === null) return decided("title", now);
@@ -41,19 +50,23 @@ const GRANTS: Record<string, () => string> = {
     return `注文の題: ${order.title}`;
   },
   images: () => stop("記録しない: 注文で作るときは、画像を取りに行かない。images から外し、札か図で代える"),
-  voice: () => {
+  voice: async () => {
     const { voice } = plan().meta;
-    need(voice, "選んだ声の速さをまだ測っていない\n次: voice.ts pace");
-    const speed = order?.speed ?? DEFAULT_SPEED;
+    need(order && voice, "選んだ声の速さをまだ測っていない\n次: check-design.ts --fill で、job.ts start が測った声を設計図に写す");
+    const speed = order.speed ?? DEFAULT_SPEED;
     need(voice.speed === speed, `声の速さ ${voice.speed} が、注文の ${speed} と違う`);
-    if (!order?.voice) return decided("voice", voice.speaker);
-    need(voice.speaker === String(order.voice.speaker), `声 ${voice.speaker} が、注文の声 ${order.voice.speaker}（${order.voice.name}）と違う`);
-    return `注文の声: ${order.voice.name}（番号 ${order.voice.speaker}、速さ ${speed}）`;
+    const engine = engineAt();
+    const listed = await engine.voices().catch((e: Error) => stop(`記録しない: ${e.message}`));
+    const want = orderedVoice(order, listed);
+    need(want, `注文の声の番号と名前の組が、エンジンの一覧に無い`);
+    need(voice.speaker === want.speaker, `声 ${voice.speaker} が、注文の声 ${want.speaker}（${want.name}）と違う`);
+    granted = { name: want.name, license: (await engine.licenses())(want) };
+    return `${order.voice ? "注文の声" : "注文の声: おまかせ。エンジンの一覧の初めの声"}: ${want.name}（番号 ${want.speaker}、速さ ${speed}）`;
   },
 };
 if (byOrder) need(order, "注文が渡されていない（環境変数 WAKARIUM_ORDER）");
 else if (act === "approve") need(!order, `人のいない実行では、言葉のファイルを了承に使えない\n次: node scripts/step.ts ${film} approve ${what} --order`);
-const words = byOrder ? (GRANTS[what]?.() ?? "") : file && existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+const words = byOrder ? ((await GRANTS[what]?.()) ?? "") : file && existsSync(file) ? readFileSync(file, "utf8").trim() : "";
 const from = byOrder ? { order: orderSha() ?? undefined } : {};
 const at = new Date().toISOString();
 
@@ -71,7 +84,7 @@ const RECORDS: Record<string, () => void> = {
   "approve voice": () => {
     const { voice } = plan().meta;
     need(voice, "選んだ声の速さをまだ測っていない\n次: voice.ts pace");
-    record(film, "voice", { words, chosen: voiceKey(voice), at, ...from });
+    record(film, "voice", { words, chosen: voiceKey(voice), at, ...from, ...granted });
   },
   "done viewer": () => record(film, "viewer", { note: words, of: storyOf(plan()), at }),
   "done polish": () => record(film, "polish", { note: words, of: narrationOf(plan()), at }),
@@ -88,16 +101,19 @@ const RECORDS: Record<string, () => void> = {
 
 if (act === "--json") {
   const { first } = list(film);
-  console.log(JSON.stringify({ film, done: !first, step: first?.key ?? null, name: first?.name ?? null, why: first?.why ?? null, next: first?.next ?? null, order: orderSha() }));
+  writeStatus(film);
+  console.log(JSON.stringify({ ok: true, film, done: !first, step: first?.key ?? null, name: first?.name ?? null, why: first?.why ?? null, next: first?.next ?? null, order: orderSha() }));
   process.exit(first ? 1 : 0);
 }
 if (act) {
   const save = RECORDS[`${act} ${what}`];
   if (!save) stop(USAGE);
   need(words, file ? `${file} が無いか、空` : "言葉を書いたファイルを渡していない");
+  if (order) hold();
   save();
   console.log(`記録した: ${act} ${what}（下の一覧は、前の手順がそろうまで先へ進まない）\n`);
 }
+writeStatus(film);
 const { first, rows, sample } = list(film);
 console.log(rows.join("\n"));
 if (first) console.log(`\n足りない物: ${first.name}: ${first.why}\n次: ${first.next}`);

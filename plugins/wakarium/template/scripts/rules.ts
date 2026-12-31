@@ -25,6 +25,8 @@ export const UNLINKED_SCENES = 2;
 export const LONGEST_SEC = 220;
 /** 文からの見積もりは、本物の声と数％ずれる。声を作った後の長さは、gate.ts が余りなしで見る */
 export const GUESS = 0.05;
+/** 注文で作るときの台本の目安。声の長さは測るたびに少し揺れるので、上限（SCENE_SEC）より手前を狙う */
+export const ORDERED_SCENE_AIM = 7.5;
 /** 画面の下の隅に、1行で入る長さ */
 export const CREDIT_CHARS = 60;
 /** 公開の許可が無い画像。自分用か、身内・内部向けの動画で使い、公開するなら替える */

@@ -4,12 +4,16 @@ import { promisify } from "node:util";
 import { FPS, UNCREDITED } from "../src/parts/timeline.ts";
 import { paths, scenesOf, stop } from "./film.ts";
 import { inputsOf, pass, readProgress, record, typecheck } from "./gate.ts";
+import { hold, writeStatus } from "./job.ts";
+import { orderText } from "./order.ts";
 import { openStage } from "./stage.ts";
 import { takeTitle } from "./title.ts";
 
 const [film, outDir, pick = "all"] = process.argv.slice(2);
 if (!film || !outDir) stop("使い方: node scripts/shots.ts <動画の名前> <出すフォルダ> [場面の番号を , で。書かなければ全部]");
 pass(film, "shots");
+if (orderText() !== null) hold();
+writeStatus(film, "drawing");
 typecheck(film);
 
 const before = inputsOf(film);

@@ -33,13 +33,15 @@ export type Audit = {
   conclusion?: { answer: string; scene_id: number };
   /** image も why も空なら、まだ画像を探していない名前。skip は、名前が出るのに画像を使わない場面と理由 */
   names?: { name: string; image?: string | null; why?: string | null; skip?: { scene_ids: number[]; why: string }[] }[];
+  /** 注文があるときだけ。注文の「必ず入れること」（id）を、どの場面で言うか */
+  include?: { id: string; scene_ids: number[] }[];
   missing_facts?: string[];
   conflicts?: string[];
 };
 export const unsettled = ({ names = [] }: Audit) => names.filter((n) => !n.image && !n.why?.trim()).map((n) => n.name);
 
 /** 「Go」が「Google」に当たらないように、英数字で始まるか終わる名前は、英数字の続きを別の語と見る */
-const mentions = (text: string, name: string) => {
+export const mentions = (text: string, name: string) => {
   const [before, after] = [/^[A-Za-z0-9]/.test(name) ? "(?<![A-Za-z0-9])" : "", /[A-Za-z0-9]$/.test(name) ? "(?![A-Za-z0-9])" : ""];
   return new RegExp(before + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + after).test(text);
 };
@@ -95,16 +97,19 @@ export type Manifest = { lines: ManifestLine[] };
 
 /** order は、注文で認めたときの、注文の中身の印。人がその場で答えたときは無い */
 type Said = { words: string; at: string; order?: string };
-type Noted = { note: string; of: string; at: string };
+type Noted = { note: string; of: string; at: string; order?: string };
 export type Progress = {
-  still?: { image: string | null; text: string };
+  still?: { image: string | null; text: string; order?: string };
   title?: Said & { image: string | null; text: string };
   images?: Said & { of: string };
-  voice?: Said & { chosen: string | null };
+  /** name と license は、注文で認めたときに、エンジンの一覧から取った物 */
+  voice?: Said & { chosen: string | null; name?: string; license?: string | null };
+  /** 注文の作業を始めた記録（job.ts start） */
+  job?: { order?: string | null; at: string; sha: string };
   viewer?: Noted;
   polish?: Noted;
   readings?: Noted;
-  shots?: { of: string; problems: string[] };
+  shots?: { of: string; problems: string[]; order?: string };
   frames?: Noted & { left: string[] };
 };
 

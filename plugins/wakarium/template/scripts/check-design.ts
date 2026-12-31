@@ -4,7 +4,8 @@ import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import { type Draft, type DraftImage, type DraftScene, forgotten, unsettled } from "./design.ts";
-import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
+import { against, type Difference, type Order, readOrder } from "./order.ts";
+import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONG_NUMBER_DIGITS, LONGEST_SEC, NUMBER_ROW_SIZE, ORDERED_SCENE_AIM, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
@@ -54,9 +55,14 @@ const beside = (design: string, name: string) => {
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 };
 const len = (s?: string | null) => [...(s ?? "")].length;
+/** 注文があるときだけの照らし。環境変数 WAKARIUM_ORDER が無ければ null */
+const order: Order | null = readOrder();
 const round = (n: number) => Math.round(n * 10) / 10;
 
 const fill = (path: string, d: Checked) => {
+  /** 声と速さは、job.ts start が台本の前に測る。注文があるときは、それで秒を数える */
+  const measured = order && beside(path, "voice.json");
+  if (measured) d.meta.voice = JSON.parse(measured);
   for (const s of d.scenes) {
     /** lines の無い場面は、ここで落ちる */
     // biome-ignore lint/style/noNonNullAssertion: 落ち方を変えない
@@ -81,6 +87,8 @@ const checkTitle = (say: Say, d: Checked) => {
   if (s.on_screen_text?.headline !== title) say("題の場面の見出しが meta.title と違う");
   if (s.narration !== title) say("題の場面の声が meta.title と違う");
   if (!s.on_screen_text?.subtext) say("題の添え書き（subtext）が無い");
+  /** 題が注文されていれば、選ぶ物が無いので案は求めない */
+  if (order?.title) return;
   if (options.length < TITLE.options) say(`題の案が${options.length}つ（${TITLE.options}つ以上）`);
   if (chosen.length !== 1 || chosen[0].title !== title) say("選んだ題の案が meta.title と違う");
 };
@@ -288,6 +296,8 @@ for (const path of designs) {
     checkImages((what) => out.push(`画像${what}`), d);
     checkNames((what) => out.push(`名前: ${what}`), d);
     checkAudience((what) => out.push(`見る人: ${what}`), d);
+    const differences: Difference[] = JSON.parse(beside(path, "differences.json") ?? "[]");
+    if (order && !opt.short) for (const what of against(d, order, differences)) out.push(`注文: ${what}`);
   }
   console.log(`== ${path}: ${d.scenes?.length ?? 0}場面 外れ${out.length}件`);
   for (const l of out) console.log(`  ${l}`);
@@ -295,6 +305,7 @@ for (const path of designs) {
   for (const p of (d.images ?? []).filter((p) => PRIVATE.test(p.license ?? ""))) console.log(`  知らせ（外れに数えない） 画像「${p.id}」は、公開の許可が無い。自分用や内部向けなら、このままでよい。公開するなら替える`);
   if (d.audit) for (const name of unsettled(d.audit)) console.log(`  知らせ（外れに数えない） 「${name}」は、画像も、使わない理由も、まだ書いていない。手順6で探す`);
   for (const gap of d.scenes ? forgotten(d) : []) console.log(`  知らせ（外れに数えない） ${gap}は、画像があるのに名前だけで出る。scene_ids に足すか、audit.names の skip に理由を書くまで、絵の前に止まる`);
+  for (const s of order ? (d.scenes ?? []) : []) if (s.duration_sec > ORDERED_SCENE_AIM) console.log(`  知らせ（外れに数えない） 場面${s.scene_id}: ${s.duration_sec}秒。声の長さは測るたびに揺れるので、${ORDERED_SCENE_AIM}秒までを目安にする`);
   if (d.meta && !d.meta.audience) console.log("  知らせ（外れに数えない） meta.audience（見る人）が無い。もう知っている言葉の説明を見つけられない");
   for (const s of d.scenes ?? []) for (const l of s.lines ?? []) for (const [w] of (l.caption ?? "").matchAll(WHICH)) console.log(`  知らせ（外れに数えない） ${l.line_id}: 「${w}」が、その時に画面で強調している物を指すか確かめる「${l.caption}」`);
   bad += out.length;

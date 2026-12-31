@@ -4,9 +4,13 @@ import { basename, dirname, join } from "node:path";
 import { filesIn, paths, root, stop, writeEntry } from "./film.ts";
 
 /** 場所を渡さないと、Remotion は断りなくブラウザをダウンロードする */
+export const findBrowser = (project = root) => {
+  const found = process.env.FILM_BROWSER ?? filesIn(join(project, "node_modules/.remotion")).find((f) => /^(chrome-)?headless[-_]shell(\.exe)?$/.test(basename(f)));
+  return found && existsSync(found) ? found : null;
+};
 export const browserPath = () => {
-  const found = process.env.FILM_BROWSER ?? filesIn(join(root, "node_modules/.remotion")).find((f) => /^(chrome-)?headless[-_]shell(\.exe)?$/.test(basename(f)));
-  if (!found || !existsSync(found)) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで pnpm exec remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
+  const found = findBrowser();
+  if (!found) stop("描画用のブラウザが、このプロジェクトに無い。勝手には取りに行かない\n次: ダウンロードしてよいか利用者に聞き、よければこのフォルダで pnpm exec remotion browser ensure（手元にあるなら FILM_BROWSER に場所を渡す）");
   return found;
 };
 

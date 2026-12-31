@@ -57,6 +57,7 @@
     "title_options": [{ "title": "題の案", "content": "①を満たすか。理由", "clear": "②を満たすか。理由", "draw": "③を満たすか。理由", "chosen": false }],
     "questions": [{ "question": "問い", "answer": "動画の中の言葉だけで書いた答え", "scene_ids": [4, 5] }],
     "conclusion": { "answer": "題の問いへの答えを1文で", "scene_id": 3 },
+    "include": [{ "id": "注文の必ず入れることの id（注文があるときだけ）", "scene_ids": [4] }],
     "terms": [{ "term": "声に出した新しい言葉", "scene_id": 3 }],
     "names": [{ "name": "声か画面か出どころに出る固有名詞", "image": "tower（images の id。まだ無ければ null）", "why": "画像を使わないときの理由（使うなら null）", "skip": [{ "scene_ids": [7], "why": "名前は出るが、この場面では画像を使わない理由" }] }],
     "missing_facts": ["言いたかったが、表に無くて言わなかったこと"],
@@ -93,6 +94,7 @@
 | `fact_ids` | 事実の表の番号か `例`。つなぎだけの場面は空 |
 | `conclusion` | `answer` があり、`scene_id` が `about` か、`overview` の最初の場面を指す |
 | `audit` | `terms` は6つまでで、最後の2場面に無い。`questions` のどれにも、答える場面がある |
+| 注文（`WAKARIUM_ORDER` があるとき） | `meta.title` は注文の題と同じで、題が注文されていれば `title_options` は要らない。`meta.audience` の `who`・`knows` は注文の言葉を含む。必ず入れることは、どれも `audit.include` の題でない場面か `differences.json` にある。触れないことの言葉が、題・見出し・補足・部品・字幕・読み・道しるべ・出どころに無い（英字の大小と全角半角は区別しない）。`--fill` は、同じフォルダの `voice.json` の声を `meta.voice` に写す。場面の秒が7.5を超えたら知らせる |
 
 `duration_sec`・`total_duration_sec`・`narration` は、`check-design.ts --fill` が計算して書き込む。
 

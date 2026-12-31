@@ -6,9 +6,10 @@ import type { Design, Manifest } from "./design.ts";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** never を書いた型を付けないと、呼んだ側で型が絞られない */
-export const stop: (why: string, code?: number) => never = (why, code = 2) => {
-  console.error(why);
+/** never を書いた型を付けないと、呼んだ側で型が絞られない。--json で呼ばれたら、止まる理由もプログラムが読める形で出す */
+export const stop: (why: string, code?: number, kind?: string) => never = (why, code = 2, kind = "internal") => {
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ ok: false, error: { kind, field: null, message: why } }));
+  else console.error(why);
   process.exit(code);
 };
 
