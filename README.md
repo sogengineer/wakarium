@@ -145,7 +145,7 @@ The approvals still do not come from the agent. A tool compares the title and vo
 
 | Tool | Use |
 |---|---|
-| `template/scripts/order.ts check <order.json>` | Faults in the order and the length limits, before you start. It also refuses a title that the script check would refuse, or one too long to read in the title scene. The second needs the speech engine; `title.checked` says whether it was done |
+| `template/scripts/order.ts check <order.json>` | Faults in the order and the length limits, before you start. It also refuses a title that the script check would refuse, or one too long to read in the title scene. The second needs the speech engine and is skipped for titles with Latin letters; `title.checked` says whether it was done |
 | `template/scripts/preflight.ts` | What is installed and what is missing. It installs nothing |
 | `tools/voice.ts list --json` | Voice numbers, names and license names |
 | `tools/voice.ts sample --speaker <id> --speed <n> --out <wav>` | One fixed sentence in that voice |

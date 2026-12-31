@@ -9,7 +9,7 @@ import { basename, join } from "node:path";
 import type { Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { isMain, paths, root, stop } from "./film.ts";
-import { list, record } from "./gate.ts";
+import { list, RESULT, record, rendered } from "./gate.ts";
 import { DEFAULT_SPEED, materialFaults, type Order, orderedVoice, orderText, parseOrder, titleTiming } from "./order.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
@@ -33,10 +33,8 @@ export type Failure = keyof typeof FAILURES;
 const DECLARED: Failure[] = ["requirement_missing", "voice_engine_down", "voice_unavailable", "material_insufficient", "check_failed", "internal"];
 
 export const STATUS = join(root, "status.json");
-export const RESULT = join(root, "result.json");
 const LOCK = join(root, "job.lock");
 
-export const fileSha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const textSha = (text: string | null) => (text === null ? null : createHash("sha256").update(text).digest("hex"));
 /** 途中まで書けた JSON を読ませないように、別名で書いて改名する */
 const writeAtomic = (path: string, value: unknown) => {
@@ -232,9 +230,7 @@ const start = async (film: string) => {
     process.exit(1);
   };
   const sha = textSha(text) as string;
-  const done = readOr<{ outcome: string; order_sha: string; video: { path: string; sha256: string } | null }>(RESULT);
-  const video = done?.outcome === "made" && done.order_sha === sha && done.video ? join(root, done.video.path) : null;
-  const finished = video !== null && existsSync(video) && fileSha(video) === done?.video?.sha256;
+  const finished = rendered(film);
   if (!finished) rmSync(RESULT, { force: true });
   const { given, wrong } = parseOrder(text);
   if (wrong.length) fail("order_invalid", wrong.map((w) => w.message).join("、"), wrong[0].field);

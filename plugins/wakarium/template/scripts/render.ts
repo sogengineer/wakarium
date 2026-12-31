@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
-import { inputsOf, notesOf, orderSha, pass, readProgress, shaOf, typecheck } from "./gate.ts";
-import { FAILURES, type Failure, failure, hold, RESULT, release, writeResult, writeStatus } from "./job.ts";
+import { inputsOf, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
+import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
@@ -16,22 +16,24 @@ import { takeTitle } from "./title.ts";
 const [film] = process.argv.slice(2);
 if (!film) stop("使い方: node scripts/render.ts <動画の名前>");
 /**
- * 注文で作るときは、書き出しを始めた時点で前の結果を消し、どこで止まっても失敗を result.json に残して lock を放す。
- * 残すと、MP4 が無いのに、前の made が読まれる。
+ * 注文で作るときは、書き出しがどこで止まっても、失敗を result.json に残して lock を放す。
+ * 手順が欠けて断るときだけは、エージェントが直して続けるので、lock も前の結果もそのままにする。
  */
+let refused = false;
 if (orderText() !== null) {
   hold();
-  rmSync(RESULT, { force: true });
   let thrown = "";
   process.on("uncaughtExceptionMonitor", (e) => {
     thrown = e.message;
   });
   process.on("exit", (code) => {
-    if (code !== 0) failure(Object.hasOwn(FAILURES, stopped.kind) ? (stopped.kind as Failure) : "internal", thrown || stopped.why || "書き出しが途中で止まった");
+    if (code !== 0 && !refused) failure(Object.hasOwn(FAILURES, stopped.kind) ? (stopped.kind as Failure) : "internal", thrown || stopped.why || "書き出しが途中で止まった");
   });
 }
 const order = readOrder();
-pass(film, "render");
+pass(film, "render", () => {
+  refused = true;
+});
 writeStatus(film, "rendering");
 typecheck(film);
 
@@ -56,6 +58,8 @@ const run = (cmd: string, args: string[]) => {
   return r;
 };
 
+/** ここから MP4 を作り直すので、前の made を消す。残すと、途中で強制終了された後に読まれる */
+if (order) rmSync(RESULT, { force: true });
 run(join(root, "node_modules/.bin/remotion"), ["render", entry, "Film", raw, "--log=error", `--browser-executable=${browser}`]);
 
 const goal = "I=-16:TP=-1.5:LRA=11";

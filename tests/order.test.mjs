@@ -769,7 +769,6 @@ test("書き出し直しがどこで止まっても、前の made は残らず�
       const progress = readFileSync(at.progress, "utf8");
       const figures = readFileSync(at.figures, "utf8");
       for (const [name, more, spoil, kind] of [
-        ["手順が欠ける", {}, () => edit(at.progress, (p) => delete p.frames), "internal"],
         ["ブラウザが無い", { FILM_BROWSER: join(work, "no-browser") }, () => {}, "requirement_missing"],
         ["撮影が投げる", { FAKE_THROW: "撮れない" }, () => {}, "internal"],
         ["中身が変わる", { FAKE_TOUCH: at.figures }, () => {}, "internal"],
@@ -945,4 +944,101 @@ test("おまかせの題は、使った題と合う理由の行を返し、合�
         [chosen],
       );
     });
+  }));
+
+test("result.json が無ければ、書き出しは済んでいない。書き直しが失敗した後も、強制終了の後も", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async (env) => {
+      await finished(url);
+      assert.equal((await render()).code, 0);
+      const state = async () => JSON.parse((await step("--json")).out);
+      const start = async () => JSON.parse((await job("start", film)).out).finished;
+      rmSync(RESULT);
+      assert.deepEqual([(await state()).step, await start(), (await state()).step], ["render", false, "render"]);
+      assert.equal((await render()).code, 0);
+      extra.env = { ...env, FILM_BROWSER: join(work, "no-browser") };
+      assert.notEqual((await render()).code, 0);
+      extra.env = env;
+      assert.deepEqual([(await state()).step, await start(), (await state()).step], ["render", false, "render"]);
+    });
+  }));
+
+test("書き出した後に、決めた物・違う所・確かめていないことを変えると、finished でない", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await finished(url);
+      for (const [file, value] of [
+        ["differences.json", [{ field: "title", ref: null, asked: title, did: "そのまま", why: "事実より強い" }]],
+        ["unchecked.json", ["後で気づいたこと"]],
+        ["decisions.json", [...DECIDED, { field: "pictures", value: "札", why: "架空の理由" }]],
+      ]) {
+        assert.equal((await render()).code, 0, file);
+        put(join(at.src, file), value);
+        assert.equal(JSON.parse((await job("start", film)).out).finished, false, file);
+      }
+    });
+  }));
+
+test("手順が欠けて書き出しを断ったときは、lock を持ったまま、前の結果にも手を付けない", () =>
+  engine(async (url) => {
+    fresh();
+    give();
+    await ordered(url, async () => {
+      await finished(url);
+      assert.equal((await render()).code, 0);
+      const good = readFileSync(RESULT, "utf8");
+      await job("start", film);
+      edit(at.progress, (p) => delete p.frames);
+      const { code, out } = await render();
+      assert.equal(code, 2, out);
+      assert.equal(readFileSync(RESULT, "utf8"), good);
+      assert.ok(existsSync(LOCK));
+    });
+  }));
+
+test("画面に出ない文字（配った部品の中身、throw の文、スタイルの値）では、止めない", { skip: !existsSync(typescript) && "土台の pnpm install をしていない" }, () =>
+  engine(async (url) => {
+    fresh();
+    give({ avoid: ["画像", "音声", "sans-serif", "center", "秘密の棚"] });
+    await ordered(url, async () => {
+      await job("start", film);
+      await written(url);
+      const scene = join(at.src, "Scene02.tsx");
+      const film_ = join(project, "src/parts/Film.tsx");
+      const shipped = readFileSync(film_, "utf8");
+      const says = async () => (await step()).out;
+      try {
+        put(scene, 'const box = { justifyContent: "center" };\nexport const T = ({ n }: { n?: "center" }) => {\n  if (!n) throw new Error(`秘密の棚の画像が無い`);\n  if (n) Error("音声");\n  return <svg textAnchor="center" style={{ ...box, textAlign: n ? "center" : "left", fontFamily: "sans-serif" }} />;\n};\n');
+        assert.doesNotMatch(await says(), /絵に、触れないこと/);
+        put(scene, "export const T = () => <b>center</b>;\n");
+        assert.match(await says(), /Scene02\.tsx の「center」/);
+        rmSync(scene);
+        put(film_, `${shipped}export const Added = () => <b>秘密の棚</b>;\n`);
+        assert.match(await says(), /src\/parts\/Film\.tsx の「秘密の棚」/);
+      } finally {
+        put(film_, shipped);
+      }
+    });
+  }),
+);
+
+test("英字を含む題は、読みが決まるまで秒で断らない", () =>
+  engine(async (url) => {
+    const latin = "WebAssembly動画編集高速化の仕組み？";
+    const { titleTiming } = await load("scripts/order.ts");
+    assert.deepEqual([titleTiming(latin, 7.2).fault, titleTiming(latin, 7.2).seconds], [null, null]);
+    assert.ok(titleTiming("蔵書点検期間中予約取置制度運用手順確認事項", 7.2).fault);
+    give({ title: latin, speed: 0.9 });
+    extra.env = { ...process.env, TTS_URL: url };
+    try {
+      const found = JSON.parse((await node(join(plugin, "template/scripts/order.ts"), "check", orderPath)).out);
+      assert.deepEqual([found.ok, found.title.checked], [true, false], JSON.stringify(found));
+      assert.match(found.title.reason, /英字/);
+    } finally {
+      extra.env = process.env;
+    }
   }));

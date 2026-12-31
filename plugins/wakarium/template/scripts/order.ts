@@ -245,9 +245,11 @@ export const badUnchecked = (all: unknown) => !Array.isArray(all) || !all.every(
  * 短い側は、読みに間を足せば直せるので見ない。
  */
 export const titleTiming = (title: string, pace: number) => {
+  /** 台本の秒は読み（かな）で数える。英字の読みはここでは決まらないので、字で数えると、作れる題まで断る */
+  if (/[A-Za-z]/.test(title.normalize("NFKC"))) return { seconds: null, fault: null, reason: "題に英字があり、読みを決めるまで長さが分からないので、秒を見ていない" };
   const seconds = secondsOf([{ speech: title }], pace);
   const most = ROLES[0].sec[1];
-  return { seconds, fault: seconds > most ? `題を読むと約${seconds}秒で、題の場面の上限の${most}秒を超える。題を短くする` : null };
+  return { seconds, fault: seconds > most ? `題を読むと約${seconds}秒で、題の場面の上限の${most}秒を超える。題を短くする` : null, reason: null };
 };
 
 /** 頼む前の検査。エンジンが止まっていても、声のほかは済ませて返す */
@@ -268,8 +270,8 @@ export const check = async (path: string) => {
       voice.checked = true;
       if (!found) errors.push({ kind: "voice_unavailable", field: "voice", message: order.voice ? `声の番号 ${order.voice.speaker} と名前「${order.voice.name}」の組が、エンジンの一覧に無い` : "エンジンの一覧に、声が無い" });
       if (order.title !== null && found) {
-        const { seconds, fault } = titleTiming(order.title, await engine.pace({ speaker: found.speaker, speed: order.speed ?? DEFAULT_SPEED }));
-        Object.assign(title, { checked: true, seconds });
+        const { seconds, fault, reason } = titleTiming(order.title, await engine.pace({ speaker: found.speaker, speed: order.speed ?? DEFAULT_SPEED }));
+        Object.assign(title, { checked: seconds !== null, seconds, reason });
         if (fault) errors.push({ kind: "order_invalid", field: "title", message: fault });
       }
     } catch (e) {

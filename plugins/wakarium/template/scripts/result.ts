@@ -4,8 +4,7 @@ import { join, relative } from "node:path";
 import { FPS } from "../src/parts/timeline.ts";
 import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
-import { readProgress } from "./gate.ts";
-import { fileSha } from "./job.ts";
+import { fileSha, readProgress } from "./gate.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */

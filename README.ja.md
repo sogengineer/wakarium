@@ -145,7 +145,7 @@ node scripts/render.ts sample
 
 | 道具 | 使いどころ |
 |---|---|
-| `template/scripts/order.ts check <order.json>` | 頼む前に、注文の誤りと字数の上限を見る。台本の検査で落ちる題と、題の場面で読み切れない長さの題も断る。長さを見るには声のエンジンが要り、見たかどうかは `title.checked` で分かる |
+| `template/scripts/order.ts check <order.json>` | 頼む前に、注文の誤りと字数の上限を見る。台本の検査で落ちる題と、題の場面で読み切れない長さの題も断る。長さを見るには声のエンジンが要り、英字を含む題は見ない。見たかどうかは `title.checked` で分かる |
 | `template/scripts/preflight.ts` | 入っている物と足りない物。何も導入しない |
 | `tools/voice.ts list --json` | 声の番号・名前・利用条件の名前 |
 | `tools/voice.ts sample --speaker <id> --speed <n> --out <wav>` | 決まった1文を、その声で読ませる |

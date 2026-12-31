@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
@@ -24,6 +24,9 @@ export const contentOf = (film: string) => {
 const isSample = (film: string) => orderText() === null && contentOf(film) === SAMPLE;
 
 export const shaOf = (path: string) => (existsSync(path) ? sha(readFileSync(path)) : null);
+/** 注文の status.json・result.json に書く指紋。頼んだ側が、ファイルから同じ値を作れる */
+export const fileSha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+export const RESULT = join(root, "result.json");
 
 export const readProgress = (film: string): Progress => (existsSync(paths(film).progress) ? readJson<Progress>(paths(film).progress) : {});
 /** 注文で作る間の記録には、注文の印を付ける。注文が変われば、台本から後の記録が全部古くなる */
@@ -152,7 +155,17 @@ const checkImports = (film: string) => {
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
-/** 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。読み込み先の名前は除く */
+/** 値が画面に文として出ない、スタイルと図形の指定の名前 */
+const STYLE_PROPS = new Set(
+  "alignItems background border borderBottom borderRadius borderTop boxShadow boxSizing clipPath color display dominantBaseline extrapolateLeft extrapolateRight flex fontFamily fontFeatureSettings height isolation justifyContent left lineHeight margin mixBlendMode objectFit objectViewBox overflow padding placeItems position strokeLinecap strokeLinejoin textAlign textAnchor top translate whiteSpace width".split(
+    " ",
+  ),
+);
+const STYLE_ATTRS = new Set("className d dominantBaseline fill id stroke strokeDasharray strokeLinecap strokeLinejoin style textAnchor viewBox".split(" "));
+/**
+ * 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。
+ * 画面に出ないと分かる、読み込み先の名前・型・エラーの文・スタイルの値は除く。CSS は、画面に文を出す content だけ。
+ */
 const writtenIn = (file: string) => {
   const text = readFileSync(file, "utf8");
   const out: string[] = [];
@@ -163,10 +176,18 @@ const writtenIn = (file: string) => {
     });
     return out;
   }
-  if (file.endsWith(".css")) return [...text.matchAll(TEXT_OR_COMMENT)].flatMap(([, quoted]) => quoted?.slice(1, -1) ?? []);
+  if (file.endsWith(".css")) return [...text.matchAll(/(?<![\w-])content\s*:\s*("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/g)].map(([, quoted]) => quoted.slice(1, -1));
   const ts: typeof import("typescript") = createRequire(join(root, "package.json"))("typescript");
+  const unseen = (node: import("typescript").Node) =>
+    ts.isImportDeclaration(node) ||
+    ts.isExportDeclaration(node) ||
+    ts.isLiteralTypeNode(node) ||
+    ts.isThrowStatement(node) ||
+    ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression) && node.expression.text.endsWith("Error")) ||
+    (ts.isJsxAttribute(node) && STYLE_ATTRS.has(node.name.getText())) ||
+    (ts.isPropertyAssignment(node) && STYLE_PROPS.has(node.name.getText()));
   const visit = (node: import("typescript").Node) => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+    if (unseen(node)) return;
     if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) out.push(node.text);
     ts.forEachChild(node, visit);
   };
@@ -174,12 +195,21 @@ const writtenIn = (file: string) => {
   return out;
 };
 
+/**
+ * 配ったままの部品には、利用者の言葉が入らない。中の文は道具の知らせや指定なので、照らさない。
+ * 何と比べるかは、フォルダを作る時に new-project.ts が配った物から作るので、部品が増えても追いつく。
+ */
+const asShipped = (file: string) => {
+  const list = join(root, "scripts/shipped.json");
+  return existsSync(list) && readJson<Record<string, string>>(list)[relative(root, file).split(sep).join("/")] === fileSha(file);
+};
+
 const avoidedInPictures = (film: string, avoid: string[]) => {
   if (!avoid.length) return null;
   const code = codeOf(film);
   const data = importsIn(code).flatMap(([, to]) => (to.endsWith(".json") && existsSync(to) ? [to] : []));
   try {
-    const found = [...new Set([...code, ...data])].flatMap((f) => writtenIn(f).flatMap((t) => avoided(t, avoid).map((w) => `${relative(root, f)} の「${w}」`)));
+    const found = [...new Set([...code, ...data])].filter((f) => !asShipped(f)).flatMap((f) => writtenIn(f).flatMap((t) => avoided(t, avoid).map((w) => `${relative(root, f)} の「${w}」`)));
     return found.length ? `絵に、触れないことの言葉がある: ${[...new Set(found)].join("、")}\n次: 絵の文を直す` : null;
   } catch (e) {
     /** 部品を入れる前は読めない。絵を描き始める前なら、書き出しの前にもう一度ここを通る */
@@ -206,6 +236,22 @@ const checkOrder = (film: string) => {
   const wrong = against(plan, order, differences as Difference[]);
   if (wrong.length) return `注文に沿わない: ${wrong.join("、")}\n次: 設計図を直す`;
   return avoidedInPictures(film, order.avoid ?? []);
+};
+
+/** 注文の result.json が、同じ注文の made で、いまの MP4 を指すか */
+const resultStands = (mp4: string) => {
+  if (!existsSync(RESULT)) return false;
+  const done = readJson<{ outcome: string; order_sha: string; video: { path: string; sha256: string } | null }>(RESULT);
+  return done.outcome === "made" && done.order_sha === createHash("sha256").update(String(orderText())).digest("hex") && done.video !== null && join(root, done.video.path) === mp4 && done.video.sha256 === fileSha(mp4);
+};
+
+/** 書き出しまで済み、後から何も変わっていないか。手で書いた物が壊れていれば、済んでいないと見る */
+export const rendered = (film: string) => {
+  try {
+    return STEPS.find((s) => s.key === "render")?.show(film) === null;
+  } catch {
+    return false;
+  }
 };
 
 const CHECK = "node scripts/step.ts";
@@ -325,7 +371,8 @@ const STEPS: Step[] = [
       const m = readJson<Made>(made);
       if (m.inputs !== inputsOf(film) || m.mp4 !== shaOf(mp4)) return "MP4 が古い。書き出した後に、設計図か声か絵が変わった";
       if ((m.notes ?? null) !== notesOf(film)) return "書き出した後に、決めた物・注文と違う所・確かめていないことが変わった";
-      return (m.order ?? null) === orderSha() ? null : "MP4 を書き出した後に、注文が変わった";
+      if ((m.order ?? null) !== orderSha()) return "MP4 を書き出した後に、注文が変わった";
+      return orderText() === null || resultStands(mp4) ? null : "この MP4 を made にした result.json が無い（書き出し直しが途中で止まった）";
     },
     next: (film) => `node scripts/render.ts ${film}`,
   },
@@ -359,9 +406,12 @@ export const list = (film: string) => {
   return { first, rows: shown.map((s, i) => `${i < at ? "○" : i === at ? "×" : "・"} ${s.name}`), sample: isSample(film) };
 };
 
-export const pass = (film: string, what: keyof typeof NEEDS) => {
+export const pass = (film: string, what: keyof typeof NEEDS, refused?: () => void) => {
   const m = missing(film, what);
-  if (m) stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);
+  if (m) {
+    refused?.();
+    stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);
+  }
 };
 
 /** 1本の入口から辿れる物だけを見る。ほかの動画の作りかけで止めない */
