@@ -116,6 +116,45 @@ pnpm exec remotion browser ensure
 node scripts/render.ts sample
 ```
 
+## Call it from another program
+
+Another program can order a video with a JSON file, and Claude Code then makes it without asking anything. Name the file in the environment variable `WAKARIUM_ORDER`, and tell Claude Code which new folder to work in.
+
+```json
+{
+  "version": 1,
+  "order_id": "order-1",
+  "kind": "new",
+  "material_dir": "/path/to/material",
+  "audience": { "who": "この PR をレビューする開発者", "knows": null },
+  "message": null,
+  "include": [{ "id": "i1", "text": "失敗したときの戻し方" }],
+  "avoid": [],
+  "title": null,
+  "voice": null,
+  "speed": null,
+  "example": null,
+  "note": null,
+  "max_bytes": 10000000
+}
+```
+
+Every field is required, and unknown fields are refused. `null` means that the skill decides; for `avoid` and `note` it means none. `material_dir` holds `pr.json`, `body.md`, `diff.patch` and, optionally, `docs/`.
+
+The approvals still do not come from the agent. A tool compares the title and voice with the order, and records only what the order allows. These tools print JSON and need no agent:
+
+| Tool | Use |
+|---|---|
+| `template/scripts/order.ts check <order.json>` | Faults in the order and the length limits, before you start |
+| `template/scripts/preflight.ts` | What is installed and what is missing. It installs nothing |
+| `tools/voice.ts list --json` | Voice numbers, names and license names |
+| `tools/voice.ts sample --speaker <id> --speed <n> --out <wav>` | One fixed sentence in that voice |
+| `scripts/clean.ts` (in the project folder) | Removes the installed parts and temporary files afterwards |
+
+The project folder gets `status.json` while the work runs and `result.json` at the end. `result.json` says `made` or `failed`, with the video, what was used, what the skill decided, where it differs from the order, the scenes, and what was not checked. Paths in it are relative to the folder, and `order_sha` is the SHA-256 of the order file it was made from. If there is no `result.json`, the run was cut off, for example by a usage limit. Run it again in the same folder to resume. When the order changes, everything from the script on is made again.
+
+Revising single scenes of a finished video is not supported.
+
 ## Limits
 
 - The narration, the prompts and the messages of the tools are in Japanese. The length limits count Japanese characters.
