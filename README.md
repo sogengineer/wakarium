@@ -153,7 +153,39 @@ The approvals still do not come from the agent. A tool compares the title and vo
 
 The project folder gets `status.json` while the work runs and `result.json` at the end. `result.json` says `made` or `failed`, with the video, what was used, what the skill decided, where it differs from the order, the scenes, and what was not checked. Both files are at the top of the folder, paths in them are relative to it, and `order_sha` is the SHA-256 of the order file it was made from. If there is no `result.json`, the run was cut off, for example by a usage limit. Run it again in the same folder to resume. When the order changes, everything from the fact table on is made again.
 
-Revising single scenes of a finished video is not supported.
+Every scene in `result.json` has `content_sha`, for new videos too: a value for comparing whether the scene's content is the same as before. It stays the same when the content is the same, even if the scene now starts at another time, and changes when its text, voice, pictures, drawing or road map changes. It is `null` when the tool could not make it for a new video, and `unchecked` then says so.
+
+### Revise scenes of a finished video
+
+To fix some scenes of a finished video, order it like this. Work in a new folder, which is neither the first one nor inside it.
+
+```json
+{
+  "version": 1,
+  "order_id": "order-2",
+  "kind": "revise",
+  "base": { "project_dir": "/path/to/first", "order_id": "order-1", "design_sha": "<design_sha in result.json>" },
+  "fixes": [
+    { "scene_id": 5, "how": "reading", "note": "「行」は「ぎょう」と読む" },
+    { "scene_id": 8, "how": "remove", "note": null }
+  ],
+  "max_bytes": 10000000
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `base.project_dir` | The folder of the finished video, as a path from `/` |
+| `base.order_id`, `base.design_sha` | The values in its `result.json` |
+| `fixes` | One or more scenes to fix. `scene_id` is the number in `scenes` |
+| `how` | `wording`, `reading`, `timing` (voice and drawing out of step), `picture` (hard to understand), `long` or `remove` |
+| `note` | What you want, or `null` |
+
+The folder of the finished video is only read, so its MP4 and `result.json` stay usable even if the revision fails or stops halfway. Do not delete it until the revision is done. The film name stays the same.
+
+Only the scenes in `fixes` change. The other scenes keep their number, voice and drawing. The short overlap at a scene change shows the scene before, so it may look different after that scene is fixed. The loudness is evened again over the whole film and the MP4 is compressed again, so other scenes may differ slightly in volume and picture quality. The voice, speed and viewer cannot be changed; order a new video for that.
+
+The result of a revision also has `changed_scenes`: the numbers of the scenes outside `fixes` that changed. It is empty when `result.json` says `made`. When it says `failed`, it lists those scenes, or is `null` if they could not be worked out. A scene that cannot be removed without breaking the rules or changing other scenes is kept, and `differences` says why. If the finished video is not the one the order names, or no longer fits the current rules, nothing is made, and the error names the field.
 
 ## Limits
 

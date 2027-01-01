@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { engine, extra, fakeRenderer, node, run, sample, whole, work } from "./helpers.mjs";
+import { repo } from "./plugin.mjs";
 
 const first = join(work, "first");
 const second = join(work, "second");
@@ -134,6 +135,15 @@ test("直しの注文の形の誤りは、欄と理由を返す。正しい注�
       found.some((f) => f.field === field && want.test(f.message)),
       `${name}: ${JSON.stringify(found)}`,
     );
+  }
+});
+
+test("README の直しの注文の例は、そのまま形の検査に通る", () => {
+  for (const file of ["README.md", "README.ja.md"]) {
+    const blocks = [...readFileSync(join(repo, file), "utf8").matchAll(/^```json\n([\s\S]*?)^```$/gm)].map(([, body]) => JSON.parse(body));
+    const examples = blocks.filter((o) => o.kind === "revise");
+    assert.equal(examples.length, 1, file);
+    assert.deepEqual(faults(examples[0]), [], file);
   }
 });
 
