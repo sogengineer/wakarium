@@ -26,24 +26,24 @@ export const isMain = (file: string) => {
   return Boolean(started) && existsSync(started) && realpathSync(started) === realpathSync(file);
 };
 
-export const paths = (film: string) => {
-  const src = join(root, "src/films", film);
-  const voice = join(root, "public/voice", film);
+export const paths = (film: string, base = root) => {
+  const src = join(base, "src/films", film);
+  const voice = join(base, "public/voice", film);
   return {
     src,
     voice,
-    images: join(root, "public/images", film),
+    images: join(base, "public/images", film),
     design: join(src, "design.json"),
     figures: join(src, "figures.tsx"),
-    entry: join(root, ".film", `${film}.tsx`),
-    tsconfig: join(root, ".film", `${film}.json`),
+    entry: join(base, ".film", `${film}.tsx`),
+    tsconfig: join(base, ".film", `${film}.json`),
     progress: join(src, "progress.json"),
     decisions: join(src, "decisions.json"),
     manifest: join(voice, "manifest.json"),
-    still: join(root, "out", `${film}-title.png`),
-    mp4: join(root, "out", `${film}.mp4`),
-    poster: join(root, "out", `${film}.jpg`),
-    made: join(root, "out", `${film}.json`),
+    still: join(base, "out", `${film}-title.png`),
+    mp4: join(base, "out", `${film}.mp4`),
+    poster: join(base, "out", `${film}.jpg`),
+    made: join(base, "out", `${film}.json`),
   };
 };
 

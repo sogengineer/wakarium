@@ -432,7 +432,7 @@ test("書き出しまで通ると、result.json に使った物・決めた物�
       for (const scene of result.scenes) {
         assert.ok(existsSync(join(project, scene.still)), scene.still);
         assert.ok(scene.end_sec > scene.start_sec && scene.caption && scene.headline);
-        assert.ok(!("content_sha" in scene), "content_sha は、直しの注文と一緒に入れる");
+        assert.match(scene.content_sha, /^[0-9a-f]{64}$/, "場面の中身が前と同じかを見比べる値がある");
       }
       assert.deepEqual([json(STATUS).step, json(STATUS).done], ["rendering", ["reading", "script", "voice", "drawing", "rendering"]]);
       assert.deepEqual([json(STATUS).scenes_done, json(STATUS).scenes_total], [11, 11]);

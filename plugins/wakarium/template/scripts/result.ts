@@ -6,6 +6,7 @@ import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
 import { fileSha, readProgress } from "./gate.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
+import { sceneShas } from "./scene-sha.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */
 const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量・自然さ）", "必ず入れること・伝えたいこと・具体例・ほかの注文が、意味として言えているか", "事実の表が、材料のとおりか", "絵が声と合っているか（機械は、はみ出しと重なりだけを見る）"];
@@ -28,6 +29,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
 
   const stills = join(root, "out", `${film}-scenes`);
   mkdirSync(stills, { recursive: true });
+  const shas = sceneShas(film);
   const scenes = scenesOf(film).map((timed) => {
     const scene = plan.scenes.find((s) => s.scene_id === timed.id) as Design["scenes"][number];
     const two = String(timed.id).padStart(2, "0");
@@ -41,8 +43,10 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
       caption: scene.lines.map((l) => l.caption).join(""),
       headline: scene.on_screen_text.headline,
       still: local(still),
+      content_sha: shas.get(timed.id) ?? null,
     };
   });
+  const unread = scenes.filter((s) => s.content_sha === null).map((s) => s.scene_id);
 
   return {
     outcome: "made",
@@ -53,7 +57,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     decisions,
     differences: list("differences.json"),
     scenes,
-    unchecked: [...ALWAYS_UNCHECKED, ...list<string>("unchecked.json")],
+    unchecked: [...ALWAYS_UNCHECKED, ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
     error: null,
   };
 };

@@ -35,21 +35,21 @@ export const record = <K extends keyof Progress>(film: string, key: K, value: Pr
   writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
 };
 
-const FILMS = join(root, "src/films");
+const filmsIn = (base: string) => join(base, "src/films");
 const inside = (dir: string, path: string) => !relative(dir, path).startsWith("..");
 /** この動画の絵を作るコード。ほかの動画のフォルダは除く */
-const codeOf = (film: string) => filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film).src, f) || !inside(FILMS, f)));
+const codeOf = (film: string, base = root) => filesIn(join(base, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film, base).src, f) || !inside(filmsIn(base), f)));
 /** コードが相対の場所で読み込む物を、[読む側, 読まれる側] で並べる */
-const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
+export const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
 
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
-export const inputsOf = (film: string) => {
-  const { design, voice, images } = paths(film);
-  const code = codeOf(film);
+export const inputsOf = (film: string, base = root) => {
+  const { design, voice, images } = paths(film, base);
+  const code = codeOf(film, base);
   /** 絵が位置や文を JSON から読むことがある。フォルダの JSON を全部数えると、記録や原稿を書くだけで古くなる */
   const read = importsIn(code).flatMap(([, to]) => (existsSync(to) && statSync(to).isFile() ? [to] : []));
   const used = new Set([...filesIn(images), ...code, ...read, design, ...filesIn(voice)].sort());
-  return sha(...[...used].flatMap((f) => [relative(root, f), readFileSync(f)]));
+  return sha(...[...used].flatMap((f) => [relative(base, f), readFileSync(f)]));
 };
 
 /** 書き出した後に result.json へ写す物。絵は変わらないので、コマの指紋には入れない */
@@ -151,7 +151,7 @@ const checkImports = (film: string) => {
   const mine = codeOf(film);
   const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(readFileSync(f, "utf8")));
   if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
-  const crossed = importsIn(mine).filter(([, to]) => inside(FILMS, to) && !inside(src, to));
+  const crossed = importsIn(mine).filter(([, to]) => inside(filmsIn(root), to) && !inside(src, to));
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
@@ -162,6 +162,8 @@ const STYLE_PROPS = new Set(
   ),
 );
 const STYLE_ATTRS = new Set("className d dominantBaseline fill id stroke strokeDasharray strokeLinecap strokeLinejoin style textAnchor viewBox".split(" "));
+export const loadTypescript = (): typeof import("typescript") => createRequire(join(root, "package.json"))("typescript");
+
 /**
  * 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。
  * 画面に出ないと分かる、読み込み先の名前・型・エラーの文・スタイルの値は除く。CSS は、画面に文を出す content だけ。
@@ -177,7 +179,7 @@ const writtenIn = (file: string) => {
     return out;
   }
   if (file.endsWith(".css")) return [...text.matchAll(/(?<![\w-])content\s*:\s*("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/g)].map(([, quoted]) => quoted.slice(1, -1));
-  const ts: typeof import("typescript") = createRequire(join(root, "package.json"))("typescript");
+  const ts = loadTypescript();
   const unseen = (node: import("typescript").Node) =>
     ts.isImportDeclaration(node) ||
     ts.isExportDeclaration(node) ||
