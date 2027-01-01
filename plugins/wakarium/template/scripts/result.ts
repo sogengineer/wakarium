@@ -6,10 +6,12 @@ import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
 import { fileSha, readProgress } from "./gate.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
-import { sceneShas } from "./scene-sha.ts";
+import { compared, sceneShas } from "./scene-sha.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */
 const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量・自然さ）", "必ず入れること・伝えたいこと・具体例・ほかの注文が、意味として言えているか", "事実の表が、材料のとおりか", "絵が声と合っているか（機械は、はみ出しと重なりだけを見る）"];
+
+const REVISED_UNCHECKED = "声の大きさは1本全体でそろえ直し、MP4 も圧縮し直すので、指していない場面の音量と画質がわずかに違うことがある";
 
 export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown) => {
   const { src, design, mp4, poster } = paths(film);
@@ -46,6 +48,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
       content_sha: shas.get(timed.id) ?? null,
     };
   });
+  const revised = order.revise;
   const unread = scenes.filter((s) => s.content_sha === null).map((s) => s.scene_id);
 
   return {
@@ -57,7 +60,8 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     decisions,
     differences: list("differences.json"),
     scenes,
-    unchecked: [...ALWAYS_UNCHECKED, ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
+    ...(revised ? { changed_scenes: compared(film, revised.project_dir, revised.fixes)?.changed ?? null } : {}),
+    unchecked: [...ALWAYS_UNCHECKED, ...(revised ? [REVISED_UNCHECKED] : []), ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
     error: null,
   };
 };

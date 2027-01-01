@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ await run("new-project.ts", first);
 await run("new-project.ts", second);
 const load = (name) => import(pathToFileURL(join(second, name)));
 const gate = await load("scripts/gate.ts");
+const { sceneShas } = await load("scripts/scene-sha.ts");
 const { paths } = await load("scripts/film.ts");
 const { faults, HOWS } = await load("scripts/order.ts");
 const film = "demo";
@@ -47,6 +48,16 @@ const { title } = whole().meta;
 const NEW = { version: 1, order_id: "order-1", kind: "new", material_dir: material, audience: { who: null, knows: null }, message: null, include: null, avoid: null, title, voice: { speaker: "7", name: "声A（ふつう）" }, speed: null, example: null, note: null, max_bytes: 9e6 };
 const DECIDED = ["audience.who", "audience.knows", "message", "include", "example", "length"].map((field) => ({ field, value: `${field} の値`, why: "架空の理由" }));
 
+/** 場面ごとの絵と、場面4で出て場面9で進む道しるべを持つ、架空の絵 */
+const FIGURES = `import type { FC } from "react";
+import "../../parts/theme";
+
+${Array.from({ length: 11 }, (_, i) => `const S${i + 1}: FC = () => <div>絵${i + 1}番</div>;`).join("\n")}
+
+export const figures: Record<number, FC> = { ${Array.from({ length: 11 }, (_, i) => `${i + 1}: S${i + 1}`).join(", ")} };
+export const roadmap = { labels: ["頼む", "待つ", "借りる"], show: { scene: 4 }, at: { 4: 0, 9: 1 } };
+`;
+
 /** 直しの元になる動画を、新しい注文で1本書き出す */
 const makeFirst = () =>
   engine(async (url) => {
@@ -63,7 +74,7 @@ const makeFirst = () =>
       cpSync(join(sample, "facts.md"), join(at.src, "facts.md"));
       put(at.design, whole());
       await script("check-design.ts", "--fill", at.design);
-      put(at.figures, 'import "../../parts/theme";\nexport const figures = {};\n');
+      put(at.figures, FIGURES);
       put(at.decisions, DECIDED);
       await script("step.ts", film, "done", "viewer", said);
       await script("step.ts", film, "done", "polish", said);
@@ -160,7 +171,7 @@ const recorded = (field, want) => {
   assert.match(error.message, want);
 };
 const clear = () => {
-  for (const f of ["src/films/demo", "result.json", "status.json", "job.lock"]) rmSync(join(second, f), { recursive: true, force: true });
+  for (const f of ["src/films/demo", "public/voice/demo", "result.json", "status.json", "job.lock"]) rmSync(join(second, f), { recursive: true, force: true });
 };
 
 test("元の動画が注文の指した物と違えば、頼む前の検査も作業の開始も、欄と理由を返し、エンジンを呼ばない", () =>
@@ -169,9 +180,6 @@ test("元の動画が注文の指した物と違えば、頼む前の検査も�
     give();
     const fine = await check(url);
     assert.deepEqual([fine.ok, fine.order_id, fine.errors, fine.voice.checked], [true, "order-2", [], false]);
-    /** 元に違いが無ければ、直して書き出す手順の所まで進む */
-    clear();
-    assert.match((await start(url)).message, /元の動画は確かめた/);
 
     const differs = async (field, want) => {
       const told = await check(url);
@@ -320,4 +328,267 @@ test("直しの途中で声や見る人が元と変わるか、頼まれずに�
       },
     );
   }
+});
+
+const newProject = async (name) => {
+  const project = join(work, name);
+  await run("new-project.ts", project);
+  return project;
+};
+const script = (project, name, ...args) => node(join(project, "scripts", name), ...args);
+const ok = async (project, name, ...args) => {
+  const { code, out } = await script(project, name, ...args);
+  assert.equal(code, 0, `${name} ${args.join(" ")}: ${out}`);
+  return out;
+};
+const begin = async (project) => JSON.parse(await ok(project, "job.ts", "start", film));
+const calls = (asked) => asked.filter((a) => /audio_query|synthesis/.test(a)).length;
+const voice = (project, url, ...more) => run("voice.ts", "make", "--url", url, "--design", paths(film, project).design, "--out", paths(film, project).voice, ...more);
+const edit = (path, from, to) => {
+  const text = readFileSync(path, "utf8");
+  assert.ok(text.includes(from), `${path} に ${from} が無い`);
+  writeFileSync(path, text.replace(from, to));
+};
+const change = (path, make) => {
+  const value = json(path);
+  make(value);
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+};
+const sceneOf = (design, id) => design.scenes.find((s) => s.scene_id === id);
+const decide = (project, field, value) => change(paths(film, project).decisions, (d) => d.push({ field, value, why: "架空の理由" }));
+const reread = async (project, url) => {
+  change(paths(film, project).design, (d) => (sceneOf(d, 5).lines[0].speech = sceneOf(d, 5).lines[0].speech.replace("本は", "ほんは")));
+  await ok(project, "check-design.ts", "--fill", paths(film, project).design);
+  const made = await voice(project, url);
+  assert.equal(made.code, 0, made.out);
+  decide(project, "fixes.5.reading", "かなで書いた");
+};
+const finish = async (project) => {
+  const said = join(work, "said.txt");
+  for (const what of ["viewer", "polish", "readings"]) await ok(project, "step.ts", film, "done", what, said);
+  await ok(project, "title.ts", film);
+  await ok(project, "step.ts", film, "approve", "title", "--order");
+  await ok(project, "shots.ts", film, join(work, "frames"));
+  await ok(project, "step.ts", film, "done", "frames", said);
+  const timing = await import(pathToFileURL(join(project, "scripts/film.ts")));
+  extra.env = { ...extra.env, FAKE_SEC: String(timing.scenesOf(film).reduce((sum, scene) => sum + scene.length, 0) / 30) };
+  await ok(project, "render.ts", film);
+};
+const wavs = (project) =>
+  readdirSync(paths(film, project).voice)
+    .filter((f) => f.endsWith(".wav"))
+    .map((f) => [f, sha256(join(paths(film, project).voice, f))]);
+
+test("指した場面だけを直して外し、ほかの場面の番号・声・絵は元のまま書き出す", () =>
+  engine(async (url, asked) => {
+    const project = await newProject("revised");
+    const before = contents(first);
+    give();
+    await within(envFor(project, url), async () => {
+      const told = await begin(project);
+      assert.deepEqual([told.finished, told.revise.removed, told.revise.not_removed], [false, [8], []]);
+      assert.equal(calls(asked), 0, "始めるだけでは、声を作らない");
+      const still = await voice(project, url);
+      assert.equal(still.code, 0, still.out);
+      assert.equal(calls(asked), 0, "文を変えていなければ、声を作らない");
+      const early = await script(project, "shots.ts", film, join(work, "frames"));
+      assert.match(early.out, /おまかせで決めた物と理由が無い: fixes\.5\.reading/);
+      decide(project, "fixes.5.reading", "かなで書いた");
+      const untouched = await script(project, "shots.ts", film, join(work, "frames"));
+      assert.match(untouched.out, /場面5 の直し（reading）が入っていない/);
+      change(paths(film, project).decisions, (d) => d.pop());
+      await reread(project, url);
+      assert.equal(calls(asked), 2, "変えた1文だけを作る");
+      await finish(project);
+    });
+    const done = json(join(project, "result.json"));
+    const old = json(made);
+    assert.deepEqual([done.outcome, done.changed_scenes, done.order_id], ["made", [], "order-2"]);
+    assert.deepEqual(
+      done.scenes.map((s) => s.scene_id),
+      old.scenes.map((s) => s.scene_id).filter((id) => id !== 8),
+    );
+    for (const s of done.scenes) {
+      const was = old.scenes.find((o) => o.scene_id === s.scene_id).content_sha;
+      assert.match(s.content_sha, /^[0-9a-f]{64}$/);
+      assert.equal(s.content_sha === was, s.scene_id !== 5, `場面${s.scene_id}`);
+    }
+    assert.deepEqual(done.used, old.used);
+    assert.deepEqual(
+      done.decisions.map((d) => d.field),
+      ["fixes.5.reading", "fixes.8.remove", "length"],
+    );
+    const was = new Map(wavs(first));
+    assert.deepEqual(
+      wavs(project)
+        .filter(([f, value]) => was.get(f) !== value)
+        .map(([f]) => f),
+      ["s05-1.wav"],
+    );
+    assert.deepEqual(contents(first), before);
+
+    await within(envFor(project, url), async () => assert.equal((await begin(project)).finished, true));
+    assert.deepEqual(json(join(project, "result.json")), done);
+
+    const SPOILS = {
+      絵: [[2], (p) => edit(paths(film, p).figures, "絵2番", "別の絵")],
+      字: [[3], (p) => change(paths(film, p).design, (d) => (sceneOf(d, 3).on_screen_text.headline = "別の見出し"))],
+      声: [
+        [6],
+        (p) => {
+          const { manifest, voice: dir } = paths(film, p);
+          const wav = join(dir, "s06-1.wav");
+          writeFileSync(wav, Buffer.concat([readFileSync(wav), Buffer.alloc(2)]));
+          change(manifest, (m) => (m.lines.find((l) => l.line_id === "s06-1").sha = gate.shaOf(wav)));
+        },
+      ],
+      共有の部品: [[1, 2, 3, 4, 6, 7, 9, 10, 11], (p) => edit(join(p, "src/parts/Film.tsx"), "top: 920", "top: 900")],
+    };
+    for (const [name, [want, spoil]] of Object.entries(SPOILS)) {
+      const copy = join(work, `spoiled-${want[0]}`);
+      cpSync(project, copy, { recursive: true });
+      spoil(copy);
+      const says = new RegExp(`指していない場面が変わった: 場面${want.join("・")}\n`);
+      await within({ ...envFor(copy, url), FAKE_SEC: extra.env.FAKE_SEC }, async () => {
+        for (const [tool, ...args] of [
+          ["shots.ts", film, join(work, "frames")],
+          ["render.ts", film],
+        ]) {
+          const { code, out } = await script(copy, tool, ...args);
+          assert.notEqual(code, 0, `${name}: ${out}`);
+          assert.match(out, says, name);
+        }
+        const why = join(work, "why.txt");
+        put(why, "直せない");
+        await ok(copy, "job.ts", "fail", film, "check_failed", why);
+      });
+      const failed = json(join(copy, "result.json"));
+      assert.deepEqual([failed.outcome, failed.changed_scenes], ["failed", want], name);
+    }
+
+    for (const [name, more, says] of [
+      ["engine", (d) => (d.meta.voice.engine = "別の版"), /声か速さかエンジンが、元の動画と違う/],
+      ["audience", (d) => (d.meta.audience.who = `${d.meta.audience.who}と司書`), /見る人が、元の動画と違う/],
+    ]) {
+      const copy = join(work, `changed-${name}`);
+      cpSync(project, copy, { recursive: true });
+      change(paths(film, copy).design, more);
+      const { code, out } = await within(envFor(copy, url), () => script(copy, "shots.ts", film, join(work, "frames")));
+      assert.notEqual(code, 0, out);
+      assert.match(out, says);
+    }
+  }));
+
+test("指していない場面の声は、指定しても作り直さず、指定を忘れた変更があれば止まる", () =>
+  engine(async (url, asked) => {
+    const project = await newProject("voiced");
+    give((o) => (o.fixes = [{ scene_id: 5, how: "picture", note: null }]));
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const before = wavs(project);
+      const beyond = await voice(project, url, "--only", "s02-1");
+      assert.notEqual(beyond.code, 0);
+      assert.match(beyond.out, /指していない場面の声は作り直さない: s02-1/);
+      const silent = await voice(project, url, "--silent");
+      assert.match(silent.out, /無音の声を作らない/);
+      const idle = await voice(project, url);
+      assert.equal(idle.code, 0, idle.out);
+      change(paths(film, project).design, (d) => (sceneOf(d, 2).lines[0].speech = "別の読み"));
+      const forgot = await voice(project, url);
+      assert.notEqual(forgot.code, 0);
+      assert.match(forgot.out, /作り直す物に入っていない: s02-1/);
+      assert.equal(calls(asked), 0);
+      assert.deepEqual(wavs(project), before);
+    });
+  }));
+
+test("外すと決まりが壊れるか、残りの場面の絵が変わる場面は、外さずにわけを返す", () =>
+  engine(async (url) => {
+    const project = await newProject("removed");
+    const asked = [1, 2, 3, 4, 9, 10, 8, 5, 6, 7];
+    give((o) => (o.fixes = asked.map((scene_id) => ({ scene_id, how: "remove", note: null }))));
+    await within(envFor(project, url), async () => {
+      const { revise } = await begin(project);
+      assert.deepEqual(revise.removed, [8, 5], JSON.stringify(revise.not_removed));
+      const why = new Map(revise.not_removed.map((n) => [n.scene_id, n.why]));
+      assert.deepEqual([...why.keys()], [1, 2, 3, 4, 9, 10, 6, 7]);
+      assert.match(why.get(1), /題/);
+      assert.match(why.get(2), /何の動画か/);
+      assert.match(why.get(3), /結論/);
+      assert.match(why.get(4), /残りの場面[\d・]+の絵か道しるべが変わる/);
+      assert.match(why.get(9), /残りの場面10・11の絵か道しるべが変わる/);
+      assert.match(why.get(10), /まとめ/);
+      assert.match(why.get(6), /概要が合わせて/);
+    });
+    const differences = json(join(paths(film, project).src, "differences.json"));
+    assert.deepEqual(
+      differences.map((d) => [d.field, d.ref]),
+      [1, 2, 3, 4, 9, 10, 6, 7].map((id) => [`fixes.${id}.remove`, id]),
+    );
+    /** 絵のコードを読む部品は、直した作業フォルダの物を使う */
+    const [was, now] = [sceneShas(film, first, project), sceneShas(film, project, project)];
+    assert.deepEqual(
+      [...now],
+      [...was].filter(([id]) => id !== 8 && id !== 5),
+    );
+  }));
+
+test("写す途中・外す途中・記録の前・書き出しの途中で道具が落ちても、元は変わらず、始め直せる", () =>
+  engine(async (url) => {
+    const kill = join(work, "kill.cjs");
+    put(
+      kill,
+      `const fs = require("node:fs");
+for (const [name, at] of [["writeFileSync", 0], ["renameSync", 1]]) {
+  const real = fs[name];
+  fs[name] = (...args) => {
+    const [tool, path, has] = (process.env.KILL ?? "").split("|");
+    if (tool && process.argv[1]?.endsWith(tool) && String(args[at]).endsWith(path) && (!has || String(args[1]).includes(has))) process.kill(process.pid, "SIGKILL");
+    return real(...args);
+  };
+}
+require("node:module").syncBuiltinESMExports();
+`,
+    );
+    const project = await newProject("killed");
+    const before = contents(first);
+    give();
+    const dying = async (spot, tool, ...args) => {
+      const env = extra.env;
+      extra.env = { ...env, NODE_OPTIONS: `--require ${kill}`, KILL: spot };
+      const { code, out } = await script(project, tool, ...args);
+      extra.env = env;
+      assert.notEqual(code, 0, `${spot}: ${out}`);
+      assert.deepEqual(contents(first), before, spot);
+    };
+    await within(envFor(project, url), async () => {
+      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", `job.ts|src/films/demo/progress.json|"job"`]) {
+        await dying(spot, "job.ts", "start", film);
+        assert.ok(!existsSync(paths(film, project).progress) || !json(paths(film, project).progress).job, spot);
+      }
+      assert.deepEqual((await begin(project)).revise.removed, [8]);
+      await reread(project, url);
+      await finish(project);
+      rmSync(join(project, "result.json"));
+      rmSync(paths(film, project).made);
+      await dying("render.ts|out/demo.json", "render.ts", film);
+      await begin(project);
+      await ok(project, "render.ts", film);
+    });
+    assert.equal(json(join(project, "result.json")).outcome, "made");
+    assert.deepEqual(contents(first), before);
+  }));
+
+test("直しだけの手順は、新しい注文と注文の無い使い方の一覧に出ない", async () => {
+  const name = /指していない場面/;
+  await within(envFor(first, ""), async () => {
+    put(orderPath, NEW);
+    assert.doesNotMatch((await script(first, "step.ts", film)).out, name);
+  });
+  assert.doesNotMatch((await script(first, "step.ts", film)).out, name);
+  give();
+  await within(envFor(second, ""), async () => {
+    mkdirSync(paths(film).src, { recursive: true });
+    assert.match((await script(second, "step.ts", film)).out, name);
+  });
 });

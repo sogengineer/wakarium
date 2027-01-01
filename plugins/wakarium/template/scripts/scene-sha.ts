@@ -6,6 +6,7 @@ import { FPS, type TimedScene, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
 import { paths, readJson, root } from "./film.ts";
 import { importsIn, loadTypescript, sha } from "./gate.ts";
+import type { Fix } from "./order.ts";
 
 type Ts = typeof import("typescript");
 type From = { spec: string; name: string };
@@ -237,6 +238,8 @@ const ROAD_KEYS = ["labels", "show", "at", "dim", "glow"];
 const roadAt = (road: Road, ids: number[], id: number) => {
   const here = ids.indexOf(id);
   const first = ids.indexOf(road.show.scene);
+  /** 出始める場面が無いと絵を描けないので、場面を外せないように、変わったと言う */
+  if (first < 0) return "出始める場面が無い";
   if (first > here) return "まだ出ていない";
   const moveOf = (scene: number) => {
     const m = road.at[scene];
@@ -267,15 +270,16 @@ const roadAt = (road: Road, ids: number[], id: number) => {
 };
 
 /** 場面の番号から、その場面の絵と道しるべの中身を返す */
-const drawn = (film: string, base: string, ids: number[]): ((id: number) => unknown) => {
+const drawn = (film: string, base: string, ids: number[], typescriptFrom: string): ((id: number) => unknown) => {
   const { figures } = paths(film, base);
+  /** 道しるべを読めないので、場面の並びも入れる。外した影響を見落とさない */
   const everything = () => {
     const all = wholeFiles(reachable(figures), base);
-    return () => all;
+    return () => [all, ids];
   };
   let ts: Ts;
   try {
-    ts = loadTypescript();
+    ts = loadTypescript(typescriptFrom);
   } catch {
     return everything();
   }
@@ -294,8 +298,10 @@ const drawn = (film: string, base: string, ids: number[]): ((id: number) => unkn
       const own = table.properties.findLast((p) => keyOf(p) === id);
       if (own) c.visit(m, own);
       /** 字だけで読めない道しるべは、場面ごとに分けられないので、定義の全部を入れる */
-      if (!road && (m.exported.has("roadmap") || m.stars.length)) c.take(m, "roadmap");
-      return [c.sorted(), road ? roadAt(road, ids, id) : null];
+      const unread = !road && (m.exported.has("roadmap") || m.stars.length > 0);
+      if (unread) c.take(m, "roadmap");
+      /** 読めない道しるべは、場面を外すと位置がずれても分からないので、場面の並びも入れる */
+      return [c.sorted(), road ? roadAt(road, ids, id) : unread ? ids : null];
     } catch (e) {
       if (!(e instanceof Undecided)) throw e;
       return everything()();
@@ -317,7 +323,7 @@ const shown = (film: string, base: string, { titleLines, length, lines, headline
 };
 
 /** 値を作れない場面は null。書き出せた動画を、値のために失敗にしない */
-export const sceneShas = (film: string, base = root) => {
+export const sceneShas = (film: string, base = root, typescriptFrom = root) => {
   const { design, manifest } = paths(film, base);
   const plan = readJson<Design>(design);
   const ids = plan.scenes.map((s) => s.scene_id);
@@ -330,8 +336,32 @@ export const sceneShas = (film: string, base = root) => {
   };
   const common = orNull(() => {
     const locks = ["package.json", "pnpm-lock.yaml"].map((f) => join(base, f)).filter((f) => existsSync(f));
-    return { files: sha(JSON.stringify(wholeFiles([...reachable(join(base, "src/parts/FilmRoot.tsx")), ...locks], base))), figure: drawn(film, base, ids) };
+    return { files: sha(JSON.stringify(wholeFiles([...reachable(join(base, "src/parts/FilmRoot.tsx")), ...locks], base))), figure: drawn(film, base, ids, typescriptFrom) };
   });
   const scenes = orNull(() => timeline(plan, readJson<Manifest>(manifest), FPS));
   return new Map(ids.map((id) => [id, orNull(() => (common && scenes ? sha(JSON.stringify([common.files, shown(film, base, scenes[ids.indexOf(id)]), common.figure(id)])) : null))]));
+};
+
+/** 絵のコードを読む部品がある所。作業フォルダに無ければ、元の作業フォルダの物を使う */
+export const typescriptHome = (dir: string) =>
+  [root, dir].find((home) => {
+    try {
+      loadTypescript(home);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+/** 元の結果の値は使わない。値を返さない版の動画も元にできるように、両方を今の道具で計算する */
+export const compared = (film: string, dir: string, fixes: Fix[]) => {
+  const home = typescriptHome(dir);
+  const needed = [dir, root].flatMap((base) => [paths(film, base).design, paths(film, base).manifest]);
+  if (!home || !needed.every((f) => existsSync(f))) return null;
+  const [before, after] = [sceneShas(film, dir, home), sceneShas(film, root, home)];
+  if ([...before.values(), ...after.values()].includes(null)) return null;
+  /** 外すと頼まれて残った場面は、指していない場面と同じで、変えてはいけない */
+  const pointed = new Set(fixes.filter((f) => f.how !== "remove" || !after.has(f.scene_id)).map((f) => f.scene_id));
+  const changed = [...new Set([...before.keys(), ...after.keys()])].filter((id) => !pointed.has(id) && before.get(id) !== after.get(id)).sort((a, b) => a - b);
+  return { before, after, changed };
 };

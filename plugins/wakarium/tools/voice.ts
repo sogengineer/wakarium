@@ -154,22 +154,39 @@ const readings = () => {
   console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.ts --fill の後に make --only で作り直す`);
 };
 
+/** 直しの注文で指した場面の番号。ここは元の作業フォルダの場所を知らないので、注文の fixes だけを読む */
+const pointedScenes = () => {
+  const path = process.env.WAKARIUM_ORDER;
+  if (!path) return null;
+  const given: { kind?: string; fixes?: { scene_id: number; how: string }[] } = JSON.parse(readFileSync(path, "utf8"));
+  if (given.kind !== "revise" || !Array.isArray(given.fixes)) return null;
+  return new Set(given.fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id));
+};
+
 const make = async () => {
   if (!opt.design || !opt.out) stop(USAGE);
   const plan = readDesign(opt.design);
   const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.ts try で聞き比べてもらい、選ばれた WAV を voice.ts pace --picked に渡す");
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
-  if (voice) await sameEngine(voice);
+  const pointed = pointedScenes();
+  if (pointed && opt.silent) stop("止めた: 直しでは、無音の声を作らない");
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
   const out = opt.out;
-  const kept = new Map(opt.only ? readManifest(out).lines.map((l): [string, ManifestLine] => [l.line_id, l]) : []);
-  for (const id of opt.only?.split(",") ?? [])
-    if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
-    else kept.delete(id);
-  const stale = lines.filter((l) => opt.only && !opt.only.split(",").includes(l.line_id) && (kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption || !sameVoice(kept.get(l.line_id)?.voice, voice)));
+  const kept = new Map(pointed || opt.only ? readManifest(out).lines.map((l): [string, ManifestLine] => [l.line_id, l]) : []);
+  const differs = (l: Design["scenes"][number]["lines"][number]) => kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption;
+  const mine = pointed ? scenes.filter((s) => pointed.has(s.scene_id)).flatMap((s) => s.lines) : lines;
+  /** 直しでは、--only が無くても全部は作り直さない。指した場面の、変わった文だけを作る */
+  const only = opt.only?.split(",") ?? (pointed ? mine.filter(differs).map((l) => l.line_id) : null);
+  const beyond = (only ?? []).filter((id) => lines.some((l) => l.line_id === id) && !mine.some((l) => l.line_id === id));
+  if (beyond.length) stop(`止めた: 指していない場面の声は作り直さない: ${beyond.join(",")}`);
+  for (const id of only ?? []) if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
+  const stale = lines.filter((l) => only && !only.includes(l.line_id) && (differs(l) || !sameVoice(kept.get(l.line_id)?.voice, voice)));
   if (stale.length) stop(`文か声が設計図と違うのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}`);
+  for (const id of only ?? []) kept.delete(id);
+  /** 直しで作る物が無ければ、エンジンを呼ばない */
+  if (voice && (!pointed || only?.length)) await sameEngine(voice);
   const made = lines.map((l) => kept.get(l.line_id));
   let next = 0;
   const worker = async () => {

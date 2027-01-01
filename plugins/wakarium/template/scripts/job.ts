@@ -6,11 +6,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
-import type { Progress } from "./design.ts";
+import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
-import { isMain, paths, root, stop } from "./film.ts";
+import { filesIn, isMain, paths, root, stop } from "./film.ts";
 import { inputsOf, list, RESULT, record, rendered } from "./gate.ts";
-import { baseOf, DEFAULT_SPEED, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
+import { baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
+import { carry, copyBase, removeScenes } from "./revise.ts";
+import { compared, typescriptHome } from "./scene-sha.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
 const PHASE_OF: Record<string, (typeof PHASES)[number]> = {
@@ -216,18 +218,31 @@ export const writeStatus = (film: string, phase?: (typeof PHASES)[number]) => {
 
 const emptied = { design_sha: null, video: null, title_card: null, used: null, decisions: null, differences: null, scenes: null };
 export const writeResult = (body: Record<string, unknown>) => writeAtomic(RESULT, { version: 1, order_id: orderId(), order_sha: textSha(orderText()), ...body });
+/** 番号はエージェントの申告にしない。計算できなくても失敗は残すので、そのときは null */
+const changedNow = () => {
+  const { given, wrong } = parseOrder(orderText() ?? "");
+  if (wrong.length || !isRevision(given)) return {};
+  try {
+    const { found } = baseOf(given);
+    const started = found && startedWith(found.film) === textSha(orderText());
+    return { changed_scenes: started ? (compared(found.film, given.base.project_dir, given.fixes)?.changed ?? null) : null };
+  } catch {
+    return { changed_scenes: null };
+  }
+};
 export const failure = (kind: Failure, message: string, field: string | null = null) => {
-  writeResult({ outcome: "failed", ...emptied, unchecked: [], error: { kind, field, message, resumable: FAILURES[kind] } });
+  writeResult({ outcome: "failed", ...emptied, ...changedNow(), unchecked: [], error: { kind, field, message, resumable: FAILURES[kind] } });
   release();
 };
 
 /** 注文が変わったら、題材と事実の表から全部作り直す。前の物は、消さずに previous/ へ移す */
 const setAside = (film: string, used: string) => {
-  const { src, voice, mp4, poster, made, still } = paths(film);
+  const { src, voice, images, mp4, poster, made, still } = paths(film);
   const to = join(root, "previous", `${film}-${used.slice(0, 8)}-${Date.now()}`);
   mkdirSync(to, { recursive: true });
   const inSrc = existsSync(src) ? readdirSync(src).map((f) => join(src, f)) : [];
-  for (const path of [...inSrc, voice, mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path)) renameSync(path, join(to, path === voice ? "voice" : basename(path)));
+  const named = (path: string) => (path === voice ? "voice" : path === images ? "images" : basename(path));
+  for (const path of [...inSrc, voice, images, mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path)) renameSync(path, join(to, named(path)));
 };
 
 /** 手で書いた JSON が壊れていると、様子を数えられない。結果や開始の返事は、それで止めない */
@@ -257,6 +272,41 @@ const checkBase = (film: string, order: ReviseOrder, fail: Fail) => {
   if (checked.status !== 0) no(`元の動画が、今の決まりに合わない。新しい注文にする\n${(checked.stdout + checked.stderr).trim()}`);
 };
 
+const setAsideOthers = (sha: string) => {
+  const before = readOr<Status>(STATUS);
+  const used = before && (startedWith(before.film) ?? before.order_sha);
+  if (before && used && used !== sha) setAside(before.film, used);
+};
+
+/** 直しの作業を始める。job の記録を最後に書くので、途中で止まれば、次は初めから写し直す */
+const startRevision = (film: string, given: ReviseOrder, sha: string, finished: boolean, fail: Fail) => {
+  checkBase(film, given, fail);
+  const { fixes } = given;
+  const dir = given.base.project_dir;
+  const removals = fixes.filter((f) => f.how === "remove").map((f) => f.scene_id);
+  const { src, voice, images, design } = paths(film);
+  if (startedWith(film) !== sha) {
+    const home = removals.length ? typescriptHome(dir) : root;
+    if (!home) return fail("requirement_missing", "場面を外すには、絵のコードを読む部品が要る。このフォルダで pnpm install をしてから、もう一度始める");
+    setAsideOthers(sha);
+    if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha);
+    copyBase(film, dir);
+    if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
+    carry(film, dir);
+    removeScenes(film, removals, home);
+    record(film, "job", { at: new Date().toISOString(), sha });
+  }
+  tryStatus(film);
+  const scenes = readOr<Design>(design)?.scenes ?? [];
+  const said = readOr<Difference[]>(join(src, "differences.json")) ?? [];
+  const revise = {
+    fixes,
+    removed: removals.filter((id) => !scenes.some((s) => s.scene_id === id)),
+    not_removed: said.filter((d) => d.field === `fixes.${d.ref}.remove`).map((d) => ({ scene_id: d.ref, why: d.why })),
+  };
+  console.log(JSON.stringify({ ok: true, film, order_id: given.order_id, material_dir: null, finished, revise }));
+};
+
 const start = async (film: string) => {
   const text = orderText();
   if (text === null) stop("注文が渡されていない（環境変数 WAKARIUM_ORDER）", 2, "order_invalid");
@@ -271,10 +321,7 @@ const start = async (film: string) => {
   if (!finished) rmSync(RESULT, { force: true });
   const { given, wrong } = parseOrder(text);
   if (wrong.length) fail("order_invalid", wrong.map((w) => w.message).join("、"), wrong[0].field);
-  if (isRevision(given)) {
-    checkBase(film, given, fail);
-    fail("internal", "直す元の動画は確かめた。直して書き出す手順は、まだ入っていない");
-  }
+  if (isRevision(given)) return startRevision(film, given, sha, finished, fail);
   const order = given as Order;
   const [lost] = materialFaults(order);
   if (lost) fail("order_invalid", lost.message, lost.field);
@@ -295,9 +342,7 @@ const start = async (film: string) => {
   const slow = order.title === null ? null : titleTiming(order.title, pace).fault;
   if (slow) fail("order_invalid", slow, "title");
 
-  const before = readOr<Status>(STATUS);
-  const used = before && (startedWith(before.film) ?? before.order_sha);
-  if (before && used && used !== sha) setAside(before.film, used);
+  setAsideOthers(sha);
   const { src } = paths(film);
   mkdirSync(src, { recursive: true });
   if (!same || !existsSync(path)) writeFileSync(path, `${JSON.stringify({ ...voice, beats_per_sec: pace })}\n`);

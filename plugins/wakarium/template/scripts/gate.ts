@@ -6,7 +6,8 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
-import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, orderText, readOrder } from "./order.ts";
+import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
+import { compared } from "./scene-sha.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -162,7 +163,7 @@ const STYLE_PROPS = new Set(
   ),
 );
 const STYLE_ATTRS = new Set("className d dominantBaseline fill id stroke strokeDasharray strokeLinecap strokeLinejoin style textAnchor viewBox".split(" "));
-export const loadTypescript = (): typeof import("typescript") => createRequire(join(root, "package.json"))("typescript");
+export const loadTypescript = (from = root): typeof import("typescript") => createRequire(join(from, "package.json"))("typescript");
 
 /**
  * 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。
@@ -232,12 +233,35 @@ const checkOrder = (film: string) => {
   if (badDifferences(differences)) return 'differences.json が [{ "field", "ref", "asked", "did", "why" }] の並びでない\n次: 直す';
   if (badUnchecked(unchecked)) return "unchecked.json が文の並びでない\n次: 直す";
   /** 題は、決めた値が使った題と同じ行が要る。ほかの欄は、値を機械で比べられない */
-  const open = delegated(order, plan).filter((field) => !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
+  const excused = (field: string) => field.startsWith("fixes.") && (differences as Difference[]).some((d) => d.field === field);
+  const open = delegated(order, plan).filter((field) => !excused(field) && !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
   if (open.length) return `おまかせで決めた物と理由が無い: ${open.join("、")}\n次: ${decisions} に書く`;
   /** check-design.ts も同じ照らしをするが、付属の見本と同じ中身では短い検査になるので、ここでも見る */
   const wrong = against(plan, order, differences as Difference[]);
   if (wrong.length) return `注文に沿わない: ${wrong.join("、")}\n次: 設計図を直す`;
   return avoidedInPictures(film, order.avoid ?? []);
+};
+
+export const checkKept = (film: string) => {
+  const order = readOrder();
+  if (!order?.revise) return null;
+  const { project_dir: dir, fixes } = order.revise;
+  const from = paths(film, dir);
+  if (!existsSync(from.made) || readJson<Made>(from.made).inputs !== inputsOf(film, dir)) return "直しの元の設計図か声か絵が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
+  if (voiceKey(readJson<Design>(paths(film).design).meta.voice) !== voiceKey(readJson<Design>(from.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
+  const found = compared(film, dir, fixes);
+  if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";
+  if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
+  const list = join(paths(film).src, "differences.json");
+  const said = existsSync(list) ? readJson<Difference[]>(list) : [];
+  const out: string[] = [];
+  for (const { scene_id: id, how } of fixes) {
+    const excused = said.some((d) => d.field === `fixes.${id}.${how}` && d.ref === id);
+    if (how === "remove") {
+      if (excused !== found.after.has(id)) out.push(excused ? `場面${id} は、外さなかったと書いたのに無い` : `場面${id} を外す直しが入っていない`);
+    } else if (!excused && found.before.get(id) === found.after.get(id)) out.push(`場面${id} の直し（${how}）が入っていない`);
+  }
+  return out.length ? `頼まれた直しと合わない: ${out.join("、")}\n次: 直すか、直さない理由を differences.json に書く（field は fixes.<番号>.<直し方>、ref は場面の番号）` : null;
 };
 
 /** 注文の result.json が、同じ注文の made で、いまの MP4 を指すか */
@@ -258,7 +282,7 @@ export const rendered = (film: string) => {
 
 const CHECK = "node scripts/step.ts";
 
-type Step = { key: string; name: string; ordered?: boolean; show: (film: string) => string | null; next: (film: string) => string };
+type Step = { key: string; name: string; ordered?: boolean; revised?: boolean; show: (film: string) => string | null; next: (film: string) => string };
 
 /** 手順の順に並べる。show は、いま何が足りないか（足りていれば null） */
 const STEPS: Step[] = [
@@ -327,6 +351,7 @@ const STEPS: Step[] = [
     next: (film) => `voice.ts readings で全部の読みを文と比べ、${CHECK} ${film} done readings <直した所を書いたファイル>`,
   },
   { key: "parts", name: "絵の部品", show: checkImports, next: () => "figures.tsx を書く。2本で使う物は src/parts/ へ移す" },
+  { key: "kept", name: "指していない場面と、頼まれた直し", ordered: true, revised: true, show: checkKept, next: () => "出た物を直す" },
   {
     key: "title",
     name: "題の1枚の了承（利用者）",
@@ -381,14 +406,18 @@ const STEPS: Step[] = [
 ];
 
 const NEEDS = {
-  title: ["job", "design", "order", "images", "voice", "parts"],
-  shots: ["job", "design", "order", "images", "voice", "parts"],
+  title: ["job", "design", "order", "images", "voice", "parts", "kept"],
+  shots: ["job", "design", "order", "images", "voice", "parts", "kept"],
   render: STEPS.map((s) => s.key).filter((k) => k !== "render"),
   all: STEPS.map((s) => s.key),
 };
 
 /** 注文が無ければ、注文だけの手順は無い */
-const steps = () => STEPS.filter((s) => !s.ordered || orderText() !== null);
+const steps = () => {
+  const text = orderText();
+  const revising = text !== null && isRevision(parseOrder(text).given);
+  return STEPS.filter((s) => (!s.ordered || text !== null) && (!s.revised || revising));
+};
 
 /** 前の手順が欠けると後の手順は読めないので、最初に足りない物で止める */
 export const missing = (film: string, what: keyof typeof NEEDS) => {
