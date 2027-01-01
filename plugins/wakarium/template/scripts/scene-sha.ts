@@ -201,7 +201,7 @@ const collector = (ts: Ts, base: string, modules: Map<string, Module>) => {
   };
   /** 位置は並べるのにだけ使う。値に入れると、前の定義の字数が変わっただけで、後ろの場面が変わる */
   const sorted = () => [...pieces].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, text]) => [key.replace(/:\d+$/, ""), text]);
-  return { load, reach, visit, take, sorted };
+  return { load, reach, addFile, visit, take, sorted };
 };
 
 const unwrapped = (ts: Ts, node: Node | undefined): Node | undefined => (node && (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) ? unwrapped(ts, node.expression) : node);
@@ -284,6 +284,7 @@ const drawn = (film: string, base: string, ids: number[], typescriptFrom: string
     return everything();
   }
   const modules = new Map<string, Module>();
+  const linked = reachable(figures);
   const first = collector(ts, base, modules);
   const m = first.load(figures);
   const table = initial(ts, m, "figures");
@@ -294,7 +295,11 @@ const drawn = (film: string, base: string, ids: number[], typescriptFrom: string
   return (id) => {
     try {
       const c = collector(ts, base, modules);
-      c.reach(m);
+      /** 足した CSS や文は、使う場面が1つでも画面の全部に効くので、つながる全ファイルの分を入れる */
+      for (const file of linked) {
+        if (CODE.test(file)) c.reach(c.load(file));
+        else if (file.endsWith(".css")) c.addFile(file);
+      }
       const own = table.properties.findLast((p) => keyOf(p) === id);
       if (own) c.visit(m, own);
       /** 字だけで読めない道しるべは、場面ごとに分けられないので、定義の全部を入れる */

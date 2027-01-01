@@ -151,12 +151,41 @@ test("字だけでは使う部品が決まらない書き方なら、全部の�
   );
 });
 
-test("読み込んだだけで働く文は、そのファイルを使う全部の場面に入る", { skip }, () => {
+test("読み込んだだけで働く文は、そのファイルの名前を使わない場面にも入る", { skip }, () => {
   const loaded = copied((base) => edit(base, "src/films/demo/bits.tsx", "export const LABEL", 'const marks: string[] = [];\nmarks.push("初め");\nexport const LABEL'));
   assert.deepEqual(
     differs((base) => edit(base, "src/films/demo/bits.tsx", '"初め"', '"後"'), loaded),
-    [3, 4],
+    IDS,
   );
+});
+
+const useWide = (base) => {
+  edit(base, FIGURES, 'import { Badge, LABEL } from "./bits";', 'import { Badge, LABEL } from "./bits";\nimport { Wide } from "./wide";');
+  edit(base, FIGURES, "const Five: FC = () => <div>五の絵</div>;", "const Five: FC = () => <Wide />;");
+};
+const WIDE = "export const Wide = () => <div>五の絵</div>;\n";
+const EVERYWHERE = {
+  画面に足す文: { "wide.tsx": `const style = document.createElement("style");\nstyle.textContent = "div { letter-spacing: 0.3em; }";\ndocument.head.append(style);\n${WIDE}` },
+  名前の無い読み込み: { "wide.tsx": `import "./wide.css";\n${WIDE}`, "wide.css": "div { letter-spacing: 0.3em; }" },
+  名前を付けて読み込んだCSS: { "wide.tsx": 'import css from "./wide.css";\nexport const Wide = () => <div className={String(css)}>五の絵</div>;\n', "wide.css": "div { letter-spacing: 0.3em; }" },
+};
+
+test("1つの場面だけが使う新しい部品でも、画面の全部に効く物を足せば、全部の場面が変わったと言う", { skip }, () => {
+  for (const [name, files] of Object.entries(EVERYWHERE)) {
+    const spoil = (base) => {
+      for (const [file, text] of Object.entries(files)) put(base, `src/films/demo/${file}`, text);
+      useWide(base);
+    };
+    assert.deepEqual(differs(spoil), IDS, name);
+  }
+});
+
+test("画面の全部に効く物が無い新しい部品は、使う場面だけが変わったと言う", { skip }, () => {
+  const spoil = (base) => {
+    put(base, "src/films/demo/wide.tsx", WIDE.replace("五の絵", "五の広い絵"));
+    useWide(base);
+  };
+  assert.deepEqual(differs(spoil), [5]);
 });
 
 test("絵のコードを読む部品が無ければ、絵のどこを変えても全部の場面が変わったと言う", async () => {

@@ -453,9 +453,18 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
         },
       ],
       共有の部品: [[1, 2, 3, 4, 6, 7, 9, 10, 11], (p) => edit(join(p, "src/parts/Film.tsx"), "top: 920", "top: 900")],
+      指した場面の部品が画面に足す文: [
+        [1, 2, 3, 4, 6, 7, 9, 10, 11],
+        (p) => {
+          const { figures } = paths(film, p);
+          put(join(figures, "../wide.tsx"), 'document.body.style.letterSpacing = "0.3em";\nexport const Wide = () => <div>広い絵</div>;\n');
+          edit(figures, 'import "../../parts/theme";', 'import "../../parts/theme";\nimport { Wide } from "./wide";');
+          edit(figures, "const S5: FC = () => <div>絵5番</div>;", "const S5: FC = () => <Wide />;");
+        },
+      ],
     };
     for (const [name, [want, spoil]] of Object.entries(SPOILS)) {
-      const copy = join(work, `spoiled-${want[0]}`);
+      const copy = join(work, `spoiled-${name}`);
       cpSync(project, copy, { recursive: true });
       spoil(copy);
       const says = new RegExp(`指していない場面が変わった: 場面${want.join("・")}\n`);
