@@ -216,7 +216,13 @@ const make = async () => {
         const file = `${l.line_id}.wav`;
         writeFileSync(join(out, file), wav);
         made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
-        save();
+        try {
+          save();
+        } catch (error) {
+          /** 残すと、もう片方の保存で一覧に載り、言った数と合わなくなる */
+          made[at] = undefined;
+          throw error;
+        }
         saved++;
       } catch (error) {
         failed.push({ line: l, error: error as Error });

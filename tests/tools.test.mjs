@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { checker, design, engine, extra, node, picture, run, sample, whole, work } from "./helpers.mjs";
 
@@ -435,6 +436,7 @@ const speaking = async (use) => {
 for (const [name, how, code, reason] of [
   ["断られた", "refuse", 1, /audio_query 422: 読めない文/],
   ["つながりが切れた", "cut", 2, /声のエンジンにつながらない/],
+  ["音の受け取り中に切れた", "drop", 2, /声のエンジンにつながらない/],
 ])
   test(`途中の1文が${name}ら、文を言って止まり、もう一度流すと残りだけ作る`, () =>
     speaking(async (url, asked, failing) => {
@@ -496,7 +498,7 @@ test("一部の作り直しが途中で止まっても一覧は音と合い、--
     assert.equal(matching(out).length, lines.length);
   }));
 
-/** k 回目のファイルの書き込みか改名の、前・後・書きかけで、プロセスを強制終了させる */
+/** k 回目のファイルの書き込みか改名の、前・後・書きかけで強制終了させる。throw は、その操作だけを失敗させる */
 const KILL = `
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -506,6 +508,7 @@ for (const name of ["writeFileSync", "renameSync"]) {
   const real = fs[name];
   fs[name] = (...args) => {
     if (++count !== Number(at)) return real(...args);
+    if (when === "throw") throw new Error("改名できない");
     if (when === "half" && name === "writeFileSync") real(args[0], args[1].slice(0, args[1].length >> 1));
     if (when === "after") real(...args);
     process.kill(process.pid, "SIGKILL");
@@ -514,14 +517,33 @@ for (const name of ["writeFileSync", "renameSync"]) {
 syncBuiltinESMExports();
 `;
 
+/** パスのまま渡すと、空白で分かれて前置きを読めない */
+const killing = (at) => {
+  const preload = join(work, "kill.mjs");
+  writeFileSync(preload, KILL);
+  return { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, KILL_AT: at };
+};
+
+test("一覧の保存に失敗した文は、もう片方の保存でも一覧に載らず、残った数と合う", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("unsaved");
+    extra.env = killing("5:throw");
+    const first = await run("voice.ts", "make", ...to(url));
+    extra.env = process.env;
+    assert.equal(first.code, 1, first.out);
+    assert.match(first.out, /改名できない/);
+    assert.match(first.out, /この実行でできて残った声: 1文/);
+    assert.equal(matching(out).length, 1);
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    assert.equal(matching(out).length, lines.length);
+  }));
+
 for (const [name, more] of [
   ["全部作る", []],
   ["一部を作り直す", ["--only", "s02-1,s03-1"]],
 ])
   test(`声を作る道具がどこで強制終了しても、一覧は音と合い、流し直せば完成する: ${name}`, () =>
     speaking(async (url) => {
-      const preload = join(work, "kill.mjs");
-      writeFileSync(preload, KILL);
       const { out, lines, to } = spoken("kill", (d) => (d.scenes.length = 3));
       const again = spoken("kill-changed", (d) => {
         d.scenes.length = 3;
@@ -534,10 +556,11 @@ for (const [name, more] of [
         for (let k = 1; ; k++) {
           rmSync(out, { recursive: true, force: true });
           if (more.length) assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
-          extra.env = { ...process.env, NODE_OPTIONS: `--import=${preload}`, KILL_AT: `${k}:${when}` };
+          extra.env = killing(`${k}:${when}`);
           const cut = await run("voice.ts", "make", ...args, ...more);
           extra.env = process.env;
           if (cut.code === 0) break;
+          assert.equal(cut.signal, "SIGKILL", cut.out);
           stopped++;
           if (existsSync(join(out, "manifest.json"))) matching(out);
           const rest = await run("voice.ts", "make", ...args);

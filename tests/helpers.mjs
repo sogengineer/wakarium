@@ -23,7 +23,7 @@ export const node = async (path, ...args) => {
     const { stdout } = await promisify(execFile)(process.execPath, [path, ...args], { cwd: extra.cwd, env: extra.env });
     return { code: 0, out: stdout };
   } catch (e) {
-    return { code: e.code, out: `${e.stdout}${e.stderr}` };
+    return { code: e.code, signal: e.signal, out: `${e.stdout}${e.stderr}` };
   }
 };
 export const run = (tool, ...args) => node(join(tools, tool), ...args);
@@ -69,10 +69,10 @@ export const engine = async (use, { pace = 8, version = () => "1.0", fail = () =
       res.statusCode = 422;
       return res.end("読めない文");
     }
-    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
+    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }], drop: failure === "drop" }));
     const body = [];
     for await (const part of req) body.push(part);
-    const { accent_phrases, speedScale } = JSON.parse(Buffer.concat(body));
+    const { accent_phrases, speedScale, drop } = JSON.parse(Buffer.concat(body));
     const size = Math.round((beats(accent_phrases[0].moras.map((m) => m.text).join("")) / pace / speedScale) * 44100) * 2;
     const wav = Buffer.alloc(44 + size);
     wav.write("RIFF", 0);
@@ -85,6 +85,10 @@ export const engine = async (use, { pace = 8, version = () => "1.0", fail = () =
     wav.writeUInt16LE(16, 34);
     wav.write("data", 36);
     wav.writeUInt32LE(size, 40);
+    if (drop) {
+      res.writeHead(200, { "Content-Length": wav.length });
+      return res.write(wav.subarray(0, 22), () => req.socket.destroy());
+    }
     return res.end(wav);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
