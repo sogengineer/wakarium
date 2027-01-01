@@ -54,7 +54,7 @@ export const whole = () => {
 export const picture = (more = {}) => ({ id: "hall", name: "架空の図書館", shows: "架空の図書館の入口", kind: "場所", file: "images/demo/hall.png", bytes: 5, page: "https://example.org/hall", author: "見本の作者", license: "CC BY 4.0", credit: "「入口」見本の作者 / CC BY 4.0", scene_ids: [4], ...more });
 
 /** 1秒に pace 拍で話す、にせのエンジン */
-export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
+export const engine = async (use, { pace = 8, version = () => "1.0", fail = () => null } = {}) => {
   const asked = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -63,6 +63,12 @@ export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
     if (url.pathname === "/aivm_models") return res.end(JSON.stringify({ m: { manifest: { license: "# 架空の利用条件 1.0\n本文", speakers: [{ uuid: "u-a" }] } } }));
     if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: "にせ" }));
     if (url.pathname === "/version") return res.end(JSON.stringify(version()));
+    const failure = url.pathname === "/audio_query" && fail(url.searchParams.get("text"));
+    if (failure === "cut") return req.socket.destroy();
+    if (failure === "refuse") {
+      res.statusCode = 422;
+      return res.end("読めない文");
+    }
     if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
     const body = [];
     for await (const part of req) body.push(part);

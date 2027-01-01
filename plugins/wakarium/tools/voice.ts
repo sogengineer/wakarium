@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
@@ -115,6 +115,22 @@ const fingerprint = (buf: Buffer) => createHash("sha256").update(buf).update("\0
 const readDesign = (path: string): Design => JSON.parse(readFileSync(path, "utf8"));
 const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 
+/** 別名を点で始めると、途中で止まって残っても書き出しの指紋に数えられない。job.ts の同じ形は外に出ていない */
+const writeManifest = (dir: string, lines: ManifestLine[]) => {
+  const part = join(dir, ".manifest.json.part");
+  writeFileSync(part, `${JSON.stringify({ lines }, null, 1)}\n`);
+  renameSync(part, join(dir, "manifest.json"));
+};
+/** 無いか読めない一覧は、何も残っていないのと同じに扱う */
+const previousLines = (dir: string) => {
+  try {
+    return readManifest(dir).lines;
+  } catch (e) {
+    if (e instanceof SyntaxError || (e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+};
+
 const sameEngine = async (voice: SpokenVoice) => {
   const now = await engine.name();
   if (voice.engine !== now) stop(`止めた: 声を選んだときのエンジン（${voice.engine}）と、いまのエンジン（${now}）が違う\n次: 元のエンジンを起こすか、voice.ts try で選び直してもらう`);
@@ -164,28 +180,57 @@ const make = async () => {
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
   const out = opt.out;
-  const kept = new Map(opt.only ? readManifest(out).lines.map((l): [string, ManifestLine] => [l.line_id, l]) : []);
-  for (const id of opt.only?.split(",") ?? [])
-    if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
-    else kept.delete(id);
-  const stale = lines.filter((l) => opt.only && !opt.only.split(",").includes(l.line_id) && (kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption || !sameVoice(kept.get(l.line_id)?.voice, voice)));
-  if (stale.length) stop(`文か声が設計図と違うのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}`);
-  const made = lines.map((l) => kept.get(l.line_id));
+  const only = opt.only?.split(",");
+  for (const id of only ?? []) if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
+  const before = new Map(previousLines(out).map((l): [string, ManifestLine] => [l.line_id, l]));
+  /** 音まで照らさないと、途中で止まって上書きされた音を、古い行が指したまま残す */
+  const usable = (l: (typeof lines)[number]) => {
+    const m = before.get(l.line_id);
+    if (!m || m.caption !== l.caption || m.speech !== l.speech || !sameVoice(m.voice, voice)) return undefined;
+    const file = join(out, m.file);
+    return existsSync(file) && fingerprint(readFileSync(file)) === m.sha ? m : undefined;
+  };
+  const missing = lines.some((l) => !before.has(l.line_id));
+  const resume = !only && !opt.silent && missing;
+  const made = lines.map((l) => (only ? (only.includes(l.line_id) ? undefined : usable(l)) : resume ? usable(l) : undefined));
+  const stale = lines.filter((l, i) => only && !only.includes(l.line_id) && !made[i]);
+  if (stale.length) stop(`文か声か音が合わないのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}${missing ? "\n次: --only を付けずに流すと、残りだけ作る" : ""}`);
+  const save = () =>
+    writeManifest(
+      out,
+      made.filter((l) => l !== undefined),
+    );
+  const failed: { line: (typeof lines)[number]; error: Error }[] = [];
+  let saved = 0;
   let next = 0;
   const worker = async () => {
-    while (next < lines.length) {
+    while (!failed.length && next < lines.length) {
       const at = next++;
       if (made[at]) continue;
       const l = lines[at];
-      const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
-      const file = `${l.line_id}.wav`;
-      writeFileSync(join(out, file), wav);
-      made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
+      try {
+        const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
+        const duration_sec = Number(wavSeconds(wav).toFixed(3));
+        /** 音を上書きする前に行を外さないと、その間に止められたとき、古い行が新しい音を指す */
+        if (!saved) save();
+        const file = `${l.line_id}.wav`;
+        writeFileSync(join(out, file), wav);
+        made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
+        save();
+        saved++;
+      } catch (error) {
+        failed.push({ line: l, error: error as Error });
+      }
     }
   };
   await Promise.all([worker(), worker()]);
+  if (failed.length) {
+    const down = failed.some((f) => f.error instanceof EngineDown);
+    const why = failed.map((f) => `${f.line.line_id}「${f.line.speech}」: ${f.error.message}`).join("\n");
+    const again = only && saved ? "--only を付けずに流す（残りだけ作る）" : "同じ命令をもう一度流す";
+    stop(`止めた: 声を作る途中で失敗した\n${why}\nこの実行でできて残った声: ${saved}文\n次: ${again}`, down ? 2 : 1, down ? "voice_engine_down" : "internal");
+  }
   const lineup = made.filter((l) => l !== undefined);
-  writeFileSync(join(opt.out, "manifest.json"), `${JSON.stringify({ lines: made }, null, 1)}\n`);
   const sec = lineup.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${lineup.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
   const spoken = new Map(lineup.map((l) => [l.line_id, l.duration_sec]));

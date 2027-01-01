@@ -93,6 +93,7 @@ const BROKEN = {
   ],
   見せた後に見る人が変わった: [/見る人が変わった/, () => edit(at.design, (d) => (d.meta.audience.who = "図書館の職員"))],
   声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(join(at.voice, "s01-1.wav"), join(at.voice, "s02-1.wav"))],
+  一覧に声の無い文がある: [/まだ声の無い文がある: s02-1\n次: voice\.ts make を --only を付けずに流す（残りだけ作る）/, () => edit(at.manifest, (m) => m.lines.splice(1, 1))],
   声が無音: [/無音のまま/, () => edit(at.manifest, (m) => (m.lines[1].voice = null))],
   "1文だけ違う声": [/選んだ声と違う文がある: s02-1/, () => edit(at.manifest, (m) => (m.lines[1].voice.speaker = "8"))],
   読みを確かめていない: [/まだ確かめていない/, () => edit(at.manifest, (m) => (m.lines[1].kana = "チガウ"))],
