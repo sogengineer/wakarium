@@ -586,6 +586,20 @@ for (const [name, more] of [
       assert.ok(stopped >= 9, String(stopped));
     }));
 
+test("作り直しの片付けは道具が作った古い音だけを消し、利用者が置いた音は残す", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("own");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const own = [`${lines[0].line_id}.wav`, `${lines[0].line_id}.2.wav`, `${lines[0].line_id}.0123456789abcdef.wav`];
+    for (const name of own) writeFileSync(join(out, name), "聞き比べ用");
+    const old = listed(out)[1].file;
+    const again = spoken("own-changed", (d) => (d.scenes[1].lines[0].speech = "作り直した2番の文です。"));
+    assert.equal((await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out, "--only", "s02-1")).code, 0);
+    for (const name of own) assert.equal(readFileSync(join(out, name), "utf8"), "聞き比べ用", name);
+    assert.ok(!existsSync(join(out, old)), old);
+    matching(out);
+  }));
+
 test("エンジンが起きていなければ、そう言って止まる", async () => {
   const { code, out } = await run("voice.ts", "list", "--url", "http://127.0.0.1:9");
   assert.equal(code, 2);

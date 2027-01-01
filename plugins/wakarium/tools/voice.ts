@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
@@ -116,11 +116,14 @@ const readDesign = (path: string): Design => JSON.parse(readFileSync(path, "utf8
 const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 
 /** 別名を点で始めると、途中で止まって残っても書き出しの指紋に数えられない。job.ts の同じ形は外に出ていない */
-const writeManifest = (dir: string, lines: ManifestLine[]) => {
-  const part = join(dir, ".manifest.json.part");
-  writeFileSync(part, `${JSON.stringify({ lines }, null, 1)}\n`);
-  renameSync(part, join(dir, "manifest.json"));
+const writeAtomic = (dir: string, name: string, data: string | Buffer) => {
+  const part = join(dir, `.${name}.part`);
+  writeFileSync(part, data);
+  renameSync(part, join(dir, name));
 };
+const writeManifest = (dir: string, lines: ManifestLine[]) => writeAtomic(dir, "manifest.json", `${JSON.stringify({ lines }, null, 1)}\n`);
+/** 名前に中身の指紋を入れると、前の一覧が指す音を別の中身で上書きせず、道具が作った音も見分けられる */
+const wavName = (id: string, sha: string) => `${id}.${sha.slice(0, 16)}.wav`;
 /** 無いか読めない一覧は、何も残っていないのと同じに扱う */
 const previousLines = (dir: string) => {
   try {
@@ -195,8 +198,6 @@ const make = async () => {
   const made = lines.map((l) => (only ? (only.includes(l.line_id) ? undefined : usable(l)) : resume ? usable(l) : undefined));
   const stale = lines.filter((l, i) => only && !only.includes(l.line_id) && !made[i]);
   if (stale.length) stop(`文か声か音が合わないのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}${missing ? "\n次: --only を付けずに流すと、残りだけ作る" : ""}`);
-  /** 1文に名前は2つ。前の一覧が指していない方へ書くと、どこで止まっても前の行と音が壊れない */
-  const names = (id: string) => [`${id}.wav`, `${id}.2.wav`];
   const save = () =>
     writeManifest(
       out,
@@ -213,9 +214,10 @@ const make = async () => {
       try {
         const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
         const duration_sec = Number(wavSeconds(wav).toFixed(3));
-        const file = names(l.line_id).find((name) => name !== before.get(l.line_id)?.file) as string;
-        writeFileSync(join(out, file), wav);
-        made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
+        const sha = fingerprint(wav);
+        const file = wavName(l.line_id, sha);
+        writeAtomic(out, file, wav);
+        made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha };
         try {
           save();
         } catch (error) {
@@ -237,7 +239,14 @@ const make = async () => {
     stop(`止めた: 声を作る途中で失敗した\n${why}\nこの実行でできて残った声: ${saved}文\n次: ${again}`, down ? 2 : 1, down ? "voice_engine_down" : "internal");
   }
   const lineup = made.filter((l) => l !== undefined);
-  for (const l of lineup) for (const name of names(l.line_id)) if (name !== l.file) rmSync(join(out, name), { force: true });
+  /** 由来を確かめずに消すと、利用者が置いた音まで失う */
+  const kept = new Set(lineup.map((l) => l.file));
+  for (const name of readdirSync(out)) {
+    if (!name.endsWith(".wav") || kept.has(name)) continue;
+    const sha = fingerprint(readFileSync(join(out, name)));
+    const ours = lines.some((l) => name === wavName(l.line_id, sha)) || [...before.values()].some((m) => m.file === name && m.sha === sha);
+    if (ours) rmSync(join(out, name));
+  }
   const sec = lineup.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${lineup.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
   const spoken = new Map(lineup.map((l) => [l.line_id, l.duration_sec]));
