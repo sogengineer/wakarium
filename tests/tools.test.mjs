@@ -428,7 +428,7 @@ test("聞き比べの出す行だけで、ファイルとエンジンと声の�
   twoEngines({ uuid: "aaaaaaaa-1" }, { version: () => "2.0" }, async (a, b) => {
     const dir = join(work, "shown");
     for (const [url, label, version] of [
-      [a, "にせ 1.0（識別子 aaaaaaaa）", "にせ 1.0"],
+      [a, "にせ 1.0（識別子 aaaaaaaa-1）", "にせ 1.0"],
       [b, "にせ 2.0", "にせ 2.0"],
     ]) {
       const line = await tryInto(url, dir);
@@ -462,6 +462,7 @@ test("前の版の名の聞き比べの声も選べて、新しく作っても�
       assert.equal(paced.code, 0, paced.out);
       const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
       assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1, "にせ 1.0"]);
+      assert.equal(voice.engine_uuid, undefined);
       await tryInto(url, dir);
       assert.equal(wavs(dir).length, 2);
       assert.deepEqual(readFileSync(old), made);
@@ -471,16 +472,16 @@ test("前の版の名の聞き比べの声も選べて、新しく作っても�
   ));
 
 test("名と版が同じで識別子の違うエンジンは、声が両方残り、違う方では止まる", () =>
-  twoEngines({ uuid: "aaaaaaaa-1" }, { uuid: "bbbbbbbb-2" }, async (a, b) => {
+  twoEngines({ uuid: "aaaaaaaa-1" }, { uuid: "aaaaaaaa-2" }, async (a, b) => {
     const dir = join(work, "same-name");
     const [first, second] = [await tryInto(a, dir), await tryInto(b, dir)];
     assert.equal(wavs(dir).length, 2);
-    assert.match(first, /識別子 aaaaaaaa/);
-    assert.match(second, /識別子 bbbbbbbb/);
+    assert.match(first, /識別子 aaaaaaaa-1）/);
+    assert.match(second, /識別子 aaaaaaaa-2）/);
     const path = unpicked("same-name.json");
     const wrong = await paceWith(b, path, fileOf(first));
     assert.equal(wrong.code, 2, wrong.out);
-    assert.match(wrong.out, /識別子 aaaaaaaa.*識別子 bbbbbbbb/);
+    assert.match(wrong.out, /識別子 aaaaaaaa-1）.*識別子 aaaaaaaa-2）/);
     assert.equal((await paceWith(a, path, fileOf(first))).code, 0);
     const make = await run("voice.ts", "make", "--url", b, "--design", path, "--out", join(work, "same-name-voice"));
     assert.equal(make.code, 2, make.out);

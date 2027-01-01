@@ -93,7 +93,8 @@ const sample = async () => {
   console.log(JSON.stringify({ ok: true, file: opt.out, seconds: Number(wavSeconds(wav).toFixed(2)), text: SAMPLE_TEXT, speaker: found.speaker, name: found.name, speed, engine: await engine.name() }));
 };
 
-const engineLabel = ({ engine: name, engine_uuid }: Pick<SpokenVoice, "engine" | "engine_uuid">) => `${name}${engine_uuid ? `（識別子 ${engine_uuid.slice(0, 8)}）` : ""}`;
+/** 識別子を縮めると、残りの字だけが違うエンジンを表示で見分けられない */
+const engineLabel = ({ engine: name, engine_uuid }: Pick<SpokenVoice, "engine" | "engine_uuid">) => `${name}${engine_uuid ? `（識別子 ${engine_uuid}）` : ""}`;
 
 /** 名にエンジンが無いと、別のエンジンの同じ番号・速さの声が、前の音と記録を上書きする */
 const sampleName = ({ speaker, speed, engine: name, engine_uuid }: SpokenVoice) => {
