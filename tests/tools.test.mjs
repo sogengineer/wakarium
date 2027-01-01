@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -586,6 +586,21 @@ for (const [name, more] of [
         }
       assert.ok(stopped >= 9, String(stopped));
     }));
+
+test("書きかけの名前にリンクが置かれていても、指す先の音や別のファイルを上書きしない", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("linked");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const outside = join(work, "linked-outside.txt");
+    writeFileSync(outside, "利用者のファイル");
+    symlinkSync(outside, join(out, ".manifest.json.part"));
+    const again = spoken("linked-changed", (d) => (d.scenes[1].lines[0].speech = "作り直した2番の文です。"));
+    const remade = await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out, "--only", "s02-1");
+    assert.equal(remade.code, 0, remade.out);
+    assert.equal(readFileSync(outside, "utf8"), "利用者のファイル");
+    assert.ok(!lstatSync(join(out, "manifest.json")).isSymbolicLink());
+    assert.equal(matching(out).length, lines.length);
+  }));
 
 test("作り直しの片付けは道具が作った古い音だけを消し、利用者が置いた音は残す", () =>
   speaking(async (url) => {

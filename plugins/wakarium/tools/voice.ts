@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -117,9 +117,15 @@ const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir
 
 /** 別名を点で始めると、途中で止まって残っても書き出しの指紋に数えられない。job.ts の同じ形は外に出ていない */
 const writeAtomic = (dir: string, name: string, data: string | Buffer) => {
-  const part = join(dir, `.${name}.part`);
-  writeFileSync(part, data);
-  renameSync(part, join(dir, name));
+  /** 決まった名前や上書きで開くと、そこに置かれたリンクをたどって、別のファイルを壊す */
+  const part = join(dir, `.${name}.${randomUUID()}.part`);
+  try {
+    writeFileSync(part, data, { flag: "wx" });
+    renameSync(part, join(dir, name));
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
 };
 const writeManifest = (dir: string, lines: ManifestLine[]) => writeAtomic(dir, "manifest.json", `${JSON.stringify({ lines }, null, 1)}\n`);
 /** 名前に中身の指紋を入れると、前の一覧が指す音を別の中身で上書きせず、道具が作った音も見分けられる */
