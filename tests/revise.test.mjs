@@ -598,9 +598,11 @@ require("node:module").syncBuiltinESMExports();
       assert.deepEqual(contents(first), before, spot);
     };
     await within(envFor(project, url), async () => {
-      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", `job.ts|src/films/demo/progress.json|"job"`]) {
+      const removing = `job.ts|src/films/demo/decisions.json|"外した"`;
+      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", removing, `job.ts|src/films/demo/progress.json|"job"`]) {
         await dying(spot, "job.ts", "start", film);
         assert.ok(!existsSync(paths(film, project).progress) || !json(paths(film, project).progress).job, spot);
+        if (spot === removing) assert.ok(!json(paths(film, project).design).scenes.some((s) => s.scene_id === 8), "場面を外した後、記録を書く前に落ちる");
       }
       assert.deepEqual((await begin(project)).revise.removed, [8]);
       await reread(project, url);
