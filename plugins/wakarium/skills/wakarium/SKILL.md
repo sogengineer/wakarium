@@ -257,7 +257,7 @@ If the user says no or cannot answer, download nothing. If you found no usable p
 
 The user starts a speech engine that has the VOICEVOX-style HTTP API (AivisSpeech by default; set `TTS_URL` for another).
 
-1. `node <root>/tools/voice.ts list`, then `node <root>/tools/voice.ts try --design src/films/<name>/design.json --line s02-1 --speaker <ids> --out <folder>` with 2 or 3 ids separated by commas. Give the user the WAV files. **The user chooses by ear**; you cannot hear them. For another speed, run it again with `--speed 1.1`.
+1. `node <root>/tools/voice.ts list`, then `node <root>/tools/voice.ts try --design src/films/<name>/design.json --line s02-1 --speaker <ids> --out <folder>` with 2 or 3 ids separated by commas. Each printed line says which engine (name, version and, if the engine has one, its identifier) and which voice number a file is; tell the user that together with the WAV files. Voices from another engine can go into the same folder without replacing these. **The user chooses by ear**; you cannot hear them. For another speed, run it again with `--speed 1.1`.
 2. Check the chosen voice's license (see licenses.md).
 3. Pass the WAV the user picked: `node <root>/tools/voice.ts pace --design src/films/<name>/design.json --picked <picked.wav>`. This writes the voice into the plan and measures how fast it speaks. Rerun the checker with `--fill`. Before making any audio, change the length of what no longer fits (see below).
 4. Record the user's words: `node scripts/step.ts <name> approve voice <words.txt>`.
