@@ -39,7 +39,7 @@ const reachable = (start: string) => {
 };
 const wholeFiles = (files: string[], base: string) => files.map((f) => [relative(base, f), textOf(f)]);
 
-/** コメントと空白の違いで変わらないように、字句だけを並べる */
+/** コメントと空白の違いで変わらないように、コードの意味を持つ文字だけを並べる */
 const tokens = (ts: Ts, node: Node, source: SourceFile): string[] => {
   if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return [];
   if (ts.isJsxExpression(node) && !node.expression) return [];
