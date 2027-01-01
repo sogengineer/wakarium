@@ -110,6 +110,8 @@ export type Progress = {
   polish?: Noted;
   readings?: Noted;
   shots?: { of: string; problems: string[]; order?: string };
+  /** 直しの書き出しで、絵が元と違った指していない場面。of の中身のままなら、書き出し直さずに止める */
+  pictures?: { of: string; changed: number[]; order?: string };
   frames?: Noted & { left: string[] };
 };
 

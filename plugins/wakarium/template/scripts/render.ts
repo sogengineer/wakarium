@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
-import { checkKept, inputsOf, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
+import { checkKept, inputsOf, record as keep, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
+import { movedPictures } from "./pictures.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
 import { browserPath } from "./stage.ts";
@@ -127,7 +128,8 @@ if (inputsOf(film) !== inputs || notesOf(film) !== notes) {
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 }
-/** 直しは、結果を書く直前に、指していない場面が元のままかをもう一度比べる */
+/** 直しは、結果を書く直前に、指していない場面が元のままかを、書き出した絵でも比べる */
+if (order?.revise) keep(film, "pictures", { of: inputs, changed: movedPictures(film, order.revise.project_dir, order.revise.fixes, browser, run) });
 const moved = order?.revise ? checkKept(film) : null;
 if (moved) {
   for (const f of [out, poster]) rmSync(f, { force: true });

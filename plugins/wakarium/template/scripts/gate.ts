@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
-import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
+import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, type Fix, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
 import { compared } from "./scene-sha.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
@@ -242,6 +242,15 @@ const checkOrder = (film: string) => {
   return avoidedInPictures(film, order.avoid ?? []);
 };
 
+/** コードから作る値の違いに、書き出した絵の違いを足した物 */
+export const changedSince = (film: string, dir: string, fixes: Fix[]) => {
+  const found = compared(film, dir, fixes);
+  if (!found) return null;
+  const { pictures } = readProgress(film);
+  const seen = pictures?.of === inputsOf(film) ? pictures.changed : [];
+  return { ...found, changed: [...new Set([...found.changed, ...seen])].sort((a, b) => a - b) };
+};
+
 export const checkKept = (film: string) => {
   const order = readOrder();
   if (!order?.revise) return null;
@@ -249,7 +258,7 @@ export const checkKept = (film: string) => {
   const from = paths(film, dir);
   if (!existsSync(from.made) || readJson<Made>(from.made).inputs !== inputsOf(film, dir)) return "直しの元の設計図か声か絵が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
   if (voiceKey(readJson<Design>(paths(film).design).meta.voice) !== voiceKey(readJson<Design>(from.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
-  const found = compared(film, dir, fixes);
+  const found = changedSince(film, dir, fixes);
   if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";
   if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
   const list = join(paths(film).src, "differences.json");

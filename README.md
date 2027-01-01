@@ -185,7 +185,7 @@ The folder of the finished video is only read, so its MP4 and `result.json` stay
 
 Only the scenes in `fixes` change. The other scenes keep their number, voice and drawing. The short overlap at a scene change shows the scene before, so it may look different after that scene is fixed. The loudness is evened again over the whole film and the MP4 is compressed again, so other scenes may differ slightly in volume and picture quality. The voice, speed and viewer cannot be changed; order a new video for that.
 
-The result of a revision also has `changed_scenes`: the numbers of the scenes outside `fixes` that changed. It is empty when `result.json` says `made`. When it says `failed`, it lists those scenes, or is `null` if they could not be worked out. A scene that cannot be removed without breaking the rules or changing other scenes is kept, and `differences` says why. If the finished video is not the one the order names, or no longer fits the current rules, nothing is made, and the error names the field.
+The result of a revision also has `changed_scenes`: the numbers of the scenes outside `fixes` that changed. It is empty when `result.json` says `made`. When it says `failed`, it lists those scenes, or is `null` if they could not be worked out. To find these, the render step also draws every frame of the original and of the revision and compares them, so a revision takes much longer to render. A scene that cannot be removed without breaking the rules or changing other scenes is kept, and `differences` says why. If the finished video is not the one the order names, or no longer fits the current rules, nothing is made, and the error names the field.
 
 ## Limits
 

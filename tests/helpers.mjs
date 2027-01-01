@@ -113,7 +113,26 @@ export const fakeRenderer = (project) => {
   /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
   if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
-  tool(join(lib, ".bin/remotion"), "process.getBuiltinModule('fs').writeFileSync(process.argv[5], 'raw');");
+  /** --sequence では、場面とコマの番号だけを書く。FAKE_PAINT の「場面:コマ」は、直した側だけ違う絵にする */
+  tool(
+    join(lib, ".bin/remotion"),
+    `const fs = process.getBuiltinModule("fs");
+const { basename, dirname, join } = process.getBuiltinModule("path");
+const args = process.argv.slice(2);
+const [, entry, , out] = args;
+const draw = async () => {
+  const base = dirname(dirname(entry));
+  const film = basename(entry, ".tsx");
+  const read = (path) => JSON.parse(fs.readFileSync(join(base, path), "utf8"));
+  const { timeline } = await import(join(base, "src/parts/timeline.ts"));
+  const painted = base.endsWith(join(".film", "base")) ? [] : (process.env.FAKE_PAINT ?? "").split(",");
+  fs.mkdirSync(out, { recursive: true });
+  for (const s of timeline(read("src/films/" + film + "/design.json"), read("public/voice/" + film + "/manifest.json"), 30))
+    for (let k = 0; k < s.length; k++) fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (painted.includes(s.id + ":" + k) ? " painted" : ""));
+};
+if (args.includes("--sequence")) draw();
+else fs.writeFileSync(out, "raw");`,
+  );
   const bin = join(project, "fake-bin");
   mkdirSync(bin, { recursive: true });
   /** FAKE_BYTES は音量を直した後の MP4 の大きさ、FAKE_SMALL は詰め直した後の大きさ。FAKE_LOG に、渡された引数を残す */

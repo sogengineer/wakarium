@@ -9,10 +9,10 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { filesIn, isMain, paths, root, stop } from "./film.ts";
-import { inputsOf, list, RESULT, record, rendered } from "./gate.ts";
+import { changedSince, inputsOf, list, RESULT, record, rendered } from "./gate.ts";
 import { baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 import { carry, copyBase, removeScenes } from "./revise.ts";
-import { compared, typescriptHome } from "./scene-sha.ts";
+import { typescriptHome } from "./scene-sha.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
 const PHASE_OF: Record<string, (typeof PHASES)[number]> = {
@@ -225,7 +225,7 @@ const changedNow = () => {
   try {
     const { found } = baseOf(given);
     const started = found && startedWith(found.film) === textSha(orderText());
-    return { changed_scenes: started ? (compared(found.film, given.base.project_dir, given.fixes)?.changed ?? null) : null };
+    return { changed_scenes: started ? (changedSince(found.film, given.base.project_dir, given.fixes)?.changed ?? null) : null };
   } catch {
     return { changed_scenes: null };
   }
@@ -236,13 +236,13 @@ export const failure = (kind: Failure, message: string, field: string | null = n
 };
 
 /** 注文が変わったら、題材と事実の表から全部作り直す。前の物は、消さずに previous/ へ移す */
-const setAside = (film: string, used: string) => {
+const setAside = (film: string, used: string, withImages = false) => {
   const { src, voice, images, mp4, poster, made, still } = paths(film);
   const to = join(root, "previous", `${film}-${used.slice(0, 8)}-${Date.now()}`);
   mkdirSync(to, { recursive: true });
   const inSrc = existsSync(src) ? readdirSync(src).map((f) => join(src, f)) : [];
   const named = (path: string) => (path === voice ? "voice" : path === images ? "images" : basename(path));
-  for (const path of [...inSrc, voice, images, mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path)) renameSync(path, join(to, named(path)));
+  for (const path of [...inSrc, voice, ...(withImages ? [images] : []), mp4, poster, made, still, join(root, "out", `${film}-scenes`)]) if (existsSync(path)) renameSync(path, join(to, named(path)));
 };
 
 /** 手で書いた JSON が壊れていると、様子を数えられない。結果や開始の返事は、それで止めない */
@@ -289,7 +289,7 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
     const home = removals.length ? typescriptHome(dir) : root;
     if (!home) return fail("requirement_missing", "場面を外すには、絵のコードを読む部品が要る。このフォルダで pnpm install をしてから、もう一度始める");
     setAsideOthers(sha);
-    if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha);
+    if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha, true);
     copyBase(film, dir);
     if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
     carry(film, dir);

@@ -394,6 +394,9 @@ export const typescriptHome = (dir: string) =>
     }
   });
 
+/** 外すと頼まれて残った場面は、指していない場面と同じで、変えてはいけない */
+export const pointedBy = (fixes: Fix[], left: number[]) => new Set(fixes.filter((f) => f.how !== "remove" || !left.includes(f.scene_id)).map((f) => f.scene_id));
+
 /** 元の結果の値は使わない。値を返さない版の動画も元にできるように、両方を今の道具で計算する */
 export const compared = (film: string, dir: string, fixes: Fix[]) => {
   const home = typescriptHome(dir);
@@ -401,8 +404,7 @@ export const compared = (film: string, dir: string, fixes: Fix[]) => {
   if (!home || !needed.every((f) => existsSync(f))) return null;
   const [before, after] = [sceneShas(film, dir, home), sceneShas(film, root, home)];
   if ([...before.values(), ...after.values()].includes(null)) return null;
-  /** 外すと頼まれて残った場面は、指していない場面と同じで、変えてはいけない */
-  const pointed = new Set(fixes.filter((f) => f.how !== "remove" || !after.has(f.scene_id)).map((f) => f.scene_id));
+  const pointed = pointedBy(fixes, [...after.keys()]);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((id) => !pointed.has(id) && before.get(id) !== after.get(id)).sort((a, b) => a - b);
   return { before, after, changed };
 };

@@ -630,3 +630,33 @@ test("直しだけの手順は、新しい注文と注文の無い使い方の�
     assert.match((await script(second, "step.ts", film)).out, name);
   });
 });
+
+test("コードの字に出ない絵の違いも、書き出した絵を元と比べて止め、番号を返す", () =>
+  engine(async (url) => {
+    const project = await newProject("painted");
+    const before = contents(first);
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      await reread(project, url);
+      /** 指した場面5の次の場面6は、初めに場面5の絵が重なるので、そこの違いは数えない */
+      extra.env = { ...extra.env, FAKE_PAINT: "6:3" };
+      await finish(project);
+      assert.equal(json(join(project, "result.json")).outcome, "made");
+
+      rmSync(join(project, "result.json"));
+      rmSync(paths(film, project).made);
+      await begin(project);
+      extra.env = { ...extra.env, FAKE_PAINT: "6:60,7:3" };
+      const stopped = await script(project, "render.ts", film);
+      assert.notEqual(stopped.code, 0, stopped.out);
+      assert.match(stopped.out, /指していない場面が変わった: 場面6・7\n/);
+      const failed = json(join(project, "result.json"));
+      assert.deepEqual([failed.outcome, failed.changed_scenes], ["failed", [6, 7]]);
+      assert.ok(!existsSync(paths(film, project).mp4), "違う絵の MP4 は残さない");
+
+      const again = await script(project, "shots.ts", film, join(work, "frames"));
+      assert.match(again.out, /指していない場面が変わった: 場面6・7\n/, "中身が同じままなら、撮り直しも止まる");
+    });
+    assert.deepEqual(contents(first), before);
+  }));

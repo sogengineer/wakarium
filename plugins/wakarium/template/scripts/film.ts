@@ -64,8 +64,8 @@ export const filesIn = (dir: string) =>
 export const scenesOf = (film: string) => timeline(readJson<Design>(paths(film).design), readJson<Manifest>(paths(film).manifest), FPS);
 
 /** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
-export const writeEntry = (film: string) => {
-  const { entry, tsconfig } = paths(film);
+export const writeEntry = (film: string, base = root) => {
+  const { entry, tsconfig } = paths(film, base);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(
     entry,

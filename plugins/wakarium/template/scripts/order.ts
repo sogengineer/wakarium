@@ -92,8 +92,10 @@ export const faults = (given: unknown): Fault[] => {
   };
   const filled = (field: string) => given[field] !== undefined && given[field] !== null;
 
-  const shared = () => {
+  const versioned = () => {
     if (given.version !== 1) say("version", "version が 1 でない");
+  };
+  const numbered = () => {
     if (!Number.isInteger(given.max_bytes) || (given.max_bytes as number) <= 0) say("max_bytes", "max_bytes が、0より大きい整数でない");
     if (filled("order_id")) text("order_id", given.order_id);
   };
@@ -123,7 +125,8 @@ export const faults = (given: unknown): Fault[] => {
       if (given[k] === null) say(k, `${k} は null にできない`);
     }
     for (const k of Object.keys(given)) if (!REVISE_FIELDS.includes(k)) say(k, FIELDS.includes(k) ? `直しの注文では ${k} を受けない。変えるなら、新しい注文にする` : `知らない欄 ${k}`);
-    shared();
+    versioned();
+    numbered();
     const { base, fixes } = given;
     if (filled("base")) {
       if (!isRecord(base)) say("base", "base がオブジェクトでない");
@@ -139,8 +142,9 @@ export const faults = (given: unknown): Fault[] => {
 
   only("", given, FIELDS);
   for (const f of NEVER_NULL) if (given[f] === null) say(f, `${f} は null にできない`);
+  versioned();
   if (given.kind !== "new") say("kind", `kind が "new" でない${given.kind === "revise" ? "。直しの注文には base と fixes が要る" : ""}`);
-  shared();
+  numbered();
   if (filled("material_dir") && !(isText(given.material_dir) && isAbsolute(given.material_dir))) say("material_dir", "material_dir が、/ から始まる場所でない");
   const { audience, include, voice, title, speed } = given;
   if (filled("audience")) {

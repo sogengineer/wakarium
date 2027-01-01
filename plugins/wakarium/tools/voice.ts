@@ -158,8 +158,12 @@ const readings = () => {
 const pointedScenes = () => {
   const path = process.env.WAKARIUM_ORDER;
   if (!path) return null;
-  const given: { kind?: string; fixes?: { scene_id: number; how: string }[] } = JSON.parse(readFileSync(path, "utf8"));
-  if (given.kind !== "revise" || !Array.isArray(given.fixes)) return null;
+  let given: { kind?: string; fixes?: { scene_id: number; how: string }[] } | null = null;
+  /** 新しい注文では注文を読まなかったので、読めなくてもここでは止めない */
+  try {
+    given = JSON.parse(readFileSync(path, "utf8"));
+  } catch {}
+  if (given?.kind !== "revise" || !Array.isArray(given.fixes)) return null;
   return new Set(given.fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id));
 };
 
@@ -171,6 +175,7 @@ const make = async () => {
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
   const pointed = pointedScenes();
   if (pointed && opt.silent) stop("止めた: 直しでは、無音の声を作らない");
+  if (voice && !pointed) await sameEngine(voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
   const out = opt.out;
@@ -186,7 +191,7 @@ const make = async () => {
   if (stale.length) stop(`文か声が設計図と違うのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}`);
   for (const id of only ?? []) kept.delete(id);
   /** 直しで作る物が無ければ、エンジンを呼ばない */
-  if (voice && (!pointed || only?.length)) await sameEngine(voice);
+  if (voice && pointed && only?.length) await sameEngine(voice);
   const made = lines.map((l) => kept.get(l.line_id));
   let next = 0;
   const worker = async () => {
