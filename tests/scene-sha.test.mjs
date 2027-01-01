@@ -167,6 +167,11 @@ const WIDE = "export const Wide = () => <div>五の絵</div>;\n";
 const EVERYWHERE = {
   画面に足す文: { "wide.tsx": `const style = document.createElement("style");\nstyle.textContent = "div { letter-spacing: 0.3em; }";\ndocument.head.append(style);\n${WIDE}` },
   名前の無い読み込み: { "wide.tsx": `import "./wide.css";\n${WIDE}`, "wide.css": "div { letter-spacing: 0.3em; }" },
+  読み込んだ時に関数を呼ぶ定義: { "wide.tsx": "const half = () => 24;\nconst SIZE = half();\nexport const Wide = () => <div style={{ fontSize: SIZE }}>五の絵</div>;\n" },
+  描く時に画面へ足す関数: { "wide.tsx": `const spread = () => document.head.append(document.createElement("style"));\nexport const Wide = () => {\n  spread();\n  return <div>五の絵</div>;\n};\n` },
+  描いた要素から画面をたどる: { "wide.tsx": 'export const Wide = () => <div ref={(el) => el?.ownerDocument.body.setAttribute("class", "wide")}>五の絵</div>;\n' },
+  絵の中のstyle要素: { "wide.tsx": 'export const Wide = () => (\n  <div>\n    <style>{"div { letter-spacing: 0.3em; }"}</style>五の絵\n  </div>\n);\n' },
+  描く時に共有の値を書き換える: { "wide.tsx": 'const seen: string[] = [];\nexport const Wide = () => <div onLoad={() => seen.push("五")}>五の絵</div>;\n' },
   名前を付けて読み込んだCSS: { "wide.tsx": 'import css from "./wide.css";\nexport const Wide = () => <div className={String(css)}>五の絵</div>;\n', "wide.css": "div { letter-spacing: 0.3em; }" },
 };
 

@@ -75,12 +75,52 @@ const runsOnLoad = (ts: Ts, node: Node, is: (n: Node) => boolean): boolean => {
   return is(node) || Boolean(ts.forEachChild(node, (c) => runsOnLoad(ts, c, is) || undefined));
 };
 
+const assigns = (ts: Ts, n: Node) =>
+  (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+  ts.isDeleteExpression(n) ||
+  ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken));
+const calls = (ts: Ts, n: Node) => ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n);
+
+const PAGE = new Set(["document", "window", "globalThis", "self", "ownerDocument", "CSSStyleSheet", "FontFace"]);
+const MUTATORS = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "set", "add", "delete", "clear"]);
+
+/** 描く時に画面や共有の値を書き換えると後の場面の絵まで変わるので、関数の中も見る */
+const touchesShared = (ts: Ts, node: Node, shared: (name: string) => boolean): boolean => {
+  const root = (n: Node): boolean => {
+    if (ts.isIdentifier(n)) return shared(n.text);
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isParenthesizedExpression(n)) return root(n.expression);
+    return false;
+  };
+  const writes = (n: Node) => {
+    if (ts.isBinaryExpression(n)) return assigns(ts, n) && root(n.left);
+    if (ts.isDeleteExpression(n)) return root(n.expression);
+    if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) return assigns(ts, n) && root(n.operand);
+    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false;
+    const { expression: on, name } = n.expression;
+    if (ts.isIdentifier(on) && on.text === "Object" && /^(assign|defineProperty|defineProperties)$/.test(name.text)) return Boolean(n.arguments[0] && root(n.arguments[0]));
+    return MUTATORS.has(name.text) && root(on);
+  };
+  const visit = (n: Node): boolean => {
+    if (ts.isExpressionWithTypeArguments(n)) return visit(n.expression);
+    if (ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return false;
+    if (ts.isPropertyAssignment(n)) return visit(n.initializer) || (ts.isComputedPropertyName(n.name) && visit(n.name));
+    if (ts.isIdentifier(n)) return PAGE.has(n.text);
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && /^(style|link)$/.test(n.tagName.getText())) return true;
+    return (isInFunction(n) && writes(n)) || Boolean(ts.forEachChild(n, (c) => visit(c) || undefined));
+  };
+  const isInFunction = (n: Node) => {
+    for (let p = n.parent; p; p = p.parent) if (ts.isFunctionLike(p)) return true;
+    return false;
+  };
+  return visit(node);
+};
+
 const parse = (ts: Ts, file: string): Module => {
   const source = ts.createSourceFile(file, textOf(file), ts.ScriptTarget.Latest, true);
   const m: Module = { file, source, declared: new Map(), imported: new Map(), exported: new Map(), stars: [], onLoad: [], loadedSpecs: [] };
   const declare = (name: string, node: Node) => m.declared.set(name, [...(m.declared.get(name) ?? []), node]);
   const bound = (name: Node): string[] => (ts.isIdentifier(name) ? [name.text] : ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name) ? name.elements.flatMap((e) => (ts.isBindingElement(e) ? bound(e.name) : [])) : []);
-  const own: { node: Node; names: string[]; exported: boolean }[] = [];
+  const own: Node[] = [];
   for (const node of source.statements) {
     const flags = ts.canHaveModifiers(node) ? (ts.getModifiers(node) ?? []).map((x) => x.kind) : [];
     const isExported = flags.includes(ts.SyntaxKind.ExportKeyword);
@@ -102,24 +142,20 @@ const parse = (ts: Ts, file: string): Module => {
       else for (const e of clause.elements) m.exported.set(e.name.text, spec ? { spec, name: (e.propertyName ?? e.name).text } : (e.propertyName ?? e.name).text);
     } else if (ts.isExportAssignment(node)) {
       m.exported.set("default", node.expression);
+      own.push(node.expression);
     } else if (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node)) {
       const names = ts.isVariableStatement(node) ? node.declarationList.declarations.flatMap((d) => bound(d.name)) : [node.name?.getText(source) ?? "default"];
       for (const name of names) declare(name, node);
       if (isExported) for (const name of names) m.exported.set(flags.includes(ts.SyntaxKind.DefaultKeyword) ? "default" : name, name);
-      own.push({ node, names, exported: isExported });
+      own.push(node);
     } else if (!ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)) {
       m.onLoad.push(node);
     }
   }
-  const assigns = (n: Node) =>
-    (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
-    ts.isDeleteExpression(n) ||
-    ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken));
-  const named = new Set([...m.exported.values()].filter((v) => typeof v === "string"));
-  for (const d of own) {
-    const unused = () => !d.exported && !d.names.some((name) => named.has(name) || source.statements.some((s) => s !== d.node && namesIn(ts, s)?.has(name)));
-    /** 誰も指さない呼び出しは、読み込んだ時の働きのために書いた物なので、落とすと見落とす */
-    if (runsOnLoad(ts, d.node, assigns) || (runsOnLoad(ts, d.node, (n) => ts.isCallExpression(n) || ts.isNewExpression(n)) && unused())) m.onLoad.push(d.node);
+  const shared = (name: string) => m.imported.has(name) || m.declared.has(name);
+  for (const node of own) {
+    /** 呼んだ先が画面に何をするかは字で分からないので、使う場面が決まる定義でも全部の場面に入れる */
+    if (runsOnLoad(ts, node, (n) => assigns(ts, n) || calls(ts, n)) || touchesShared(ts, node, shared)) m.onLoad.push(node);
   }
   return m;
 };

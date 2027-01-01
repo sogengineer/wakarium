@@ -453,6 +453,23 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
         },
       ],
       共有の部品: [[1, 2, 3, 4, 6, 7, 9, 10, 11], (p) => edit(join(p, "src/parts/Film.tsx"), "top: 920", "top: 900")],
+      ...Object.fromEntries(
+        Object.entries({
+          読み込んだ時に呼ぶ定義: 'const spread = () => document.head.append(document.createElement("style"));\nconst ready = spread();\nexport const Wide = () => <div>{String(ready)}</div>;\n',
+          描く時に呼ぶ関数: 'const spread = () => document.head.append(document.createElement("style"));\nexport const Wide = () => {\n  spread();\n  return <div>広い絵</div>;\n};\n',
+        }).map(([name, code]) => [
+          name,
+          [
+            [1, 2, 3, 4, 6, 7, 9, 10, 11],
+            (p) => {
+              const { figures } = paths(film, p);
+              put(join(figures, "../wide.tsx"), code);
+              edit(figures, 'import "../../parts/theme";', 'import "../../parts/theme";\nimport { Wide } from "./wide";');
+              edit(figures, "const S5: FC = () => <div>絵5番</div>;", "const S5: FC = () => <Wide />;");
+            },
+          ],
+        ]),
+      ),
       指した場面の部品が画面に足す文: [
         [1, 2, 3, 4, 6, 7, 9, 10, 11],
         (p) => {
