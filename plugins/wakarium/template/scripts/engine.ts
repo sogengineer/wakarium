@@ -21,7 +21,11 @@ export const wavSeconds = (buf: Buffer) => {
       rate = buf.readUInt32LE(at + 12);
       align = buf.readUInt16LE(at + 20);
     }
-    if (id === "data") return Math.min(size, buf.length - at - 8) / align / rate;
+    if (id === "data") {
+      /** ある分だけで数えると、途中で切れた音が、できた声として使い回される */
+      if (size > buf.length - at - 8) throw new Error("WAV が途中で切れている");
+      return size / align / rate;
+    }
     at += 8 + size + (size % 2);
   }
   throw new Error("WAV の長さを読めない");

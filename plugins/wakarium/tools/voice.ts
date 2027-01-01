@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
@@ -195,6 +195,8 @@ const make = async () => {
   const made = lines.map((l) => (only ? (only.includes(l.line_id) ? undefined : usable(l)) : resume ? usable(l) : undefined));
   const stale = lines.filter((l, i) => only && !only.includes(l.line_id) && !made[i]);
   if (stale.length) stop(`文か声か音が合わないのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}${missing ? "\n次: --only を付けずに流すと、残りだけ作る" : ""}`);
+  /** 1文に名前は2つ。前の一覧が指していない方へ書くと、どこで止まっても前の行と音が壊れない */
+  const names = (id: string) => [`${id}.wav`, `${id}.2.wav`];
   const save = () =>
     writeManifest(
       out,
@@ -211,9 +213,7 @@ const make = async () => {
       try {
         const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
         const duration_sec = Number(wavSeconds(wav).toFixed(3));
-        /** 音を上書きする前に行を外さないと、その間に止められたとき、古い行が新しい音を指す */
-        if (!saved) save();
-        const file = `${l.line_id}.wav`;
+        const file = names(l.line_id).find((name) => name !== before.get(l.line_id)?.file) as string;
         writeFileSync(join(out, file), wav);
         made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
         try {
@@ -237,6 +237,7 @@ const make = async () => {
     stop(`止めた: 声を作る途中で失敗した\n${why}\nこの実行でできて残った声: ${saved}文\n次: ${again}`, down ? 2 : 1, down ? "voice_engine_down" : "internal");
   }
   const lineup = made.filter((l) => l !== undefined);
+  for (const l of lineup) for (const name of names(l.line_id)) if (name !== l.file) rmSync(join(out, name), { force: true });
   const sec = lineup.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${lineup.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
   const spoken = new Map(lineup.map((l) => [l.line_id, l.duration_sec]));

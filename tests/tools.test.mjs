@@ -437,6 +437,7 @@ for (const [name, how, code, reason] of [
   ["断られた", "refuse", 1, /audio_query 422: 読めない文/],
   ["つながりが切れた", "cut", 2, /声のエンジンにつながらない/],
   ["音の受け取り中に切れた", "drop", 2, /声のエンジンにつながらない/],
+  ["途中で切れた音を返された", "short", 1, /WAV が途中で切れている/],
 ])
   test(`途中の1文が${name}ら、文を言って止まり、もう一度流すと残りだけ作る`, () =>
     speaking(async (url, asked, failing) => {
@@ -527,7 +528,7 @@ const killing = (at) => {
 test("一覧の保存に失敗した文は、もう片方の保存でも一覧に載らず、残った数と合う", () =>
   speaking(async (url) => {
     const { out, lines, to } = spoken("unsaved");
-    extra.env = killing("5:throw");
+    extra.env = killing("3:throw");
     const first = await run("voice.ts", "make", ...to(url));
     extra.env = process.env;
     assert.equal(first.code, 1, first.out);
@@ -536,6 +537,20 @@ test("一覧の保存に失敗した文は、もう片方の保存でも一覧�
     assert.equal(matching(out).length, 1);
     assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
     assert.equal(matching(out).length, lines.length);
+  }));
+
+test("一部の作り直しで音を書き込めなければ、前の一覧と音がそのまま残る", () =>
+  speaking(async (url) => {
+    const { out, to } = spoken("unwritten");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const before = readFileSync(join(out, "manifest.json"), "utf8");
+    extra.env = killing("1:throw");
+    const cut = await run("voice.ts", "make", ...to(url), "--only", "s02-1");
+    extra.env = process.env;
+    assert.equal(cut.code, 1, cut.out);
+    assert.match(cut.out, /この実行でできて残った声: 0文/);
+    assert.equal(readFileSync(join(out, "manifest.json"), "utf8"), before);
+    matching(out);
   }));
 
 for (const [name, more] of [

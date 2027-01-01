@@ -45,6 +45,8 @@ const pick = async (url, design, speaker = "7") => {
   await run("voice.ts", "try", "--url", url, "--design", design, "--line", "s02-1", "--speaker", speaker, "--out", out);
   return run("voice.ts", "pace", "--url", url, "--design", design, "--picked", join(out, `voice-${speaker}-x1.wav`));
 };
+/** 音のファイル名は作り直すたびに替わるので、一覧から引く */
+const wavOf = (i) => join(at.voice, JSON.parse(readFileSync(at.manifest, "utf8")).lines[i].file);
 const make = (url, ...more) => run("voice.ts", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
 
 const finish = async (url) => {
@@ -92,7 +94,7 @@ const BROKEN = {
     },
   ],
   見せた後に見る人が変わった: [/見る人が変わった/, () => edit(at.design, (d) => (d.meta.audience.who = "図書館の職員"))],
-  声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(join(at.voice, "s01-1.wav"), join(at.voice, "s02-1.wav"))],
+  声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(wavOf(0), wavOf(1))],
   一覧に声の無い文がある: [/まだ声の無い文がある: s02-1\n次: voice\.ts make を --only を付けずに流す（残りだけ作る）/, () => edit(at.manifest, (m) => m.lines.splice(1, 1))],
   声が無音: [/無音のまま/, () => edit(at.manifest, (m) => (m.lines[1].voice = null))],
   "1文だけ違う声": [/選んだ声と違う文がある: s02-1/, () => edit(at.manifest, (m) => (m.lines[1].voice.speaker = "8"))],
@@ -234,7 +236,7 @@ test("画像は、了承・ファイル・出どころの表示がそろうま�
 const BEFORE_SHOOTING = {
   事実の表が無い: [/facts\.md が無い/, () => rmSync(join(at.src, "facts.md"))],
   画像の了承が無い: [/まだ画像の一覧を了承していない/, () => edit(at.progress, (p) => delete p.images)],
-  声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(join(at.voice, "s01-1.wav"), join(at.voice, "s02-1.wav"))],
+  声のファイルが違う: [/いまの設計図の文と違う: s02-1/, () => cpSync(wavOf(0), wavOf(1))],
   ほかの動画の部品を読む: [/ほかの動画の部品/, () => writeFileSync(at.figures, 'export { figures } from "../sample/figures";\n')],
 };
 
@@ -578,7 +580,7 @@ test("書き出しは、名の似たほかの動画の MP4 を消さず、使っ
     assert.equal(code, 0, out);
     assert.equal(readFileSync(other, "utf8"), "できあがった動画");
     assert.equal((await step()).code, 0);
-    writeFileSync(join(at.voice, "s01-1.wav"), "替えた");
+    writeFileSync(wavOf(0), "替えた");
     assert.equal((await step()).code, 1);
   } finally {
     extra.env = process.env;
