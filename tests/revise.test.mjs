@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -216,6 +216,8 @@ test("元の動画が注文の指した物と違えば、頼む前の検査も�
     for (const [path, change, field, want] of [
       [made, (t) => t.replace('"made"', '"failed"'), "base.project_dir", /できていない/],
       [source.mp4, () => "other", "base.project_dir", /MP4/],
+      /** 同じ設計図で絵だけ違う、後の書き出しの絵と記録が残った形 */
+      [source.made, (t) => JSON.stringify({ ...JSON.parse(t), mp4: "0" }), "base.project_dir", /書き出しの記録/],
       [source.design, (t) => `${t}\n`, "base.design_sha", /設計図/],
     ])
       await spoiled(path, change, () => differs(field, want));
@@ -295,6 +297,38 @@ test("元と同じ作業フォルダや、入れ子のフォルダでは始め�
     recorded("base.project_dir", /作業フォルダの中にある/);
     assert.deepEqual(contents(kept), was);
     rmSync(kept, { recursive: true, force: true });
+  }));
+
+test("出力先などが元とリンクでつながっていれば始めず、元は何も変わらない", () =>
+  engine(async (url) => {
+    give();
+    const LINKS = {
+      出力のフォルダ: (p) => symlinkSync(join(first, "out"), join(p, "out")),
+      動画の置き先: (p) => {
+        mkdirSync(join(p, "out"));
+        symlinkSync(source.mp4, paths(film, p).mp4);
+      },
+      声のフォルダ: (p) => {
+        mkdirSync(join(p, "public/voice"), { recursive: true });
+        symlinkSync(source.voice, paths(film, p).voice);
+      },
+      同じ実体の動画: (p) => {
+        mkdirSync(join(p, "out"));
+        linkSync(source.mp4, paths(film, p).mp4);
+      },
+    };
+    for (const [name, link] of Object.entries(LINKS)) {
+      const project = await newProject(`linked-${name}`);
+      fakeRenderer(project);
+      link(project);
+      const before = contents(first);
+      const error = await start(url, project);
+      assert.deepEqual([error.kind, error.field], ["order_invalid", "base.project_dir"], name);
+      assert.match(error.message, /リンクでつながっている/, name);
+      assert.deepEqual(contents(first), before, name);
+      assert.ok(!existsSync(join(project, "result.json")), `${name}: つながった先に書かないよう、何も書かない`);
+      rmSync(project, { recursive: true, force: true });
+    }
   }));
 
 test("直しの途中で声や見る人が元と変わるか、頼まれずに場面が無くなれば、設計図の検査で止まる", async () => {
@@ -600,9 +634,22 @@ require("node:module").syncBuiltinESMExports();
     };
     await within(envFor(project, url), async () => {
       const removing = `job.ts|src/films/demo/decisions.json|"外した"`;
-      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", removing, `job.ts|src/films/demo/progress.json|"job"`]) {
+      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", removing, `job.ts|src/films/demo/progress.json|"sha"`]) {
         await dying(spot, "job.ts", "start", film);
-        assert.ok(!existsSync(paths(film, project).progress) || !json(paths(film, project).progress).job, spot);
+        assert.ok(!existsSync(paths(film, project).progress) || !json(paths(film, project).progress).job?.sha, spot);
+        if (existsSync(paths(film, project).design)) {
+          /** 注文が引き継がれずに声の道具だけを流しても、指していない場面は作り直せない */
+          const was = wavs(project);
+          const env = extra.env;
+          for (const more of [[], ["--only", "s02-1"]]) {
+            extra.env = process.env;
+            const plain = await voice(project, url, ...more);
+            extra.env = env;
+            assert.notEqual(plain.code, 0, `${spot}: ${plain.out}`);
+            assert.match(plain.out, /始めの手順が終わっていない/, spot);
+          }
+          assert.deepEqual(wavs(project), was, spot);
+        }
         if (spot === removing) assert.ok(!json(paths(film, project).design).scenes.some((s) => s.scene_id === 8), "場面を外した後、記録を書く前に落ちる");
       }
       assert.deepEqual((await begin(project)).revise.removed, [8]);
@@ -640,15 +687,14 @@ test("コードの字に出ない絵の違いも、書き出した絵を元と�
     await within(envFor(project, url), async () => {
       await begin(project);
       await reread(project, url);
-      /** 指した場面5の次の場面6は、初めに場面5の絵が重なるので、そこの違いは数えない */
-      extra.env = { ...extra.env, FAKE_PAINT: "6:3" };
       await finish(project);
       assert.equal(json(join(project, "result.json")).outcome, "made");
 
       rmSync(join(project, "result.json"));
       rmSync(paths(film, project).made);
       await begin(project);
-      extra.env = { ...extra.env, FAKE_PAINT: "6:60,7:3" };
+      /** 指した場面5の次の場面6は、本番では初めに場面5の絵が重なる。そこの違いも見落とさない */
+      extra.env = { ...extra.env, FAKE_PAINT: "6:3,7:60" };
       const stopped = await script(project, "render.ts", film);
       assert.notEqual(stopped.code, 0, stopped.out);
       assert.match(stopped.out, /指していない場面が変わった: 場面6・7\n/);
@@ -753,15 +799,41 @@ test("絵を比べている間にコードが変わったら、MP4 を残さず�
     });
   }));
 
-test("声のエンジンが止まっていても、直しの開始の確かめは通る", async () => {
-  give();
+test("直しの開始の確かめは、声のエンジンにつながない。新しい注文は、今までどおり確かめる", async () => {
+  await engine(async (url, asked) => {
+    give();
+    await within(envFor(second, url), async () => {
+      const told = JSON.parse((await script(second, "preflight.ts")).out);
+      assert.ok(!told.items.some((i) => i.name === "engine"));
+      assert.deepEqual(asked, []);
+    });
+  });
+  put(orderPath, NEW);
   await within(envFor(second, "http://127.0.0.1:9"), async () => {
-    const { out } = await script(second, "preflight.ts");
-    const told = JSON.parse(out);
-    assert.equal(told.items.find((i) => i.name === "engine").ok, false);
-    assert.doesNotMatch(told.error?.message ?? "", /engine/);
-    put(orderPath, NEW);
     const fresh = JSON.parse((await script(second, "preflight.ts")).out);
     assert.match(fresh.error.message, /engine/);
   });
 });
+
+test("結果の画像を切り出す間に絵のコードが変わったら、MP4 を残さず、できたと言わない", () =>
+  engine(async (url) => {
+    const project = await newProject("cutting");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      await reread(project, url);
+      await finish(project);
+      rmSync(join(project, "result.json"));
+      rmSync(paths(film, project).made);
+      await begin(project);
+      const { figures } = paths(film, project);
+      const edited = join(work, "edited.tsx");
+      put(edited, readFileSync(figures, "utf8").replace("絵2番", "別の絵"));
+      extra.env = { ...extra.env, FAKE_CUT: `${edited}\n${figures}` };
+      const { code, out } = await script(project, "render.ts", film);
+      assert.notEqual(code, 0, out);
+      assert.match(out, /書き出している間に中身が変わった/);
+      assert.ok(!existsSync(paths(film, project).mp4));
+      assert.equal(json(join(project, "result.json")).outcome, "failed");
+    });
+  }));

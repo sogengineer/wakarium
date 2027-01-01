@@ -222,3 +222,12 @@ test("共有の部品が外へ出す名前と値の対応を入れ替えると�
     [5],
   );
 });
+
+test("1つの const に並べた部品は、直した部品を使う場面だけが変わったと言う", { skip }, () => {
+  const together = copied((base) => edit(base, FIGURES, "const One: FC = () => <div>一の絵</div>;", "const One: FC = () => <div>一の絵</div>,\n  Six: FC = () => <div>六の絵</div>;"));
+  edit(together, FIGURES, "5: Five };", "5: Six };");
+  assert.deepEqual(
+    differs((base) => edit(base, FIGURES, "一の絵", "別の絵"), together),
+    [1],
+  );
+});

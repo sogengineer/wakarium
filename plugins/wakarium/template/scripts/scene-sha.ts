@@ -144,10 +144,13 @@ const parse = (ts: Ts, file: string): Module => {
       m.exported.set("default", node.expression);
       own.push(node.expression);
     } else if (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node)) {
-      const names = ts.isVariableStatement(node) ? node.declarationList.declarations.flatMap((d) => bound(d.name)) : [node.name?.getText(source) ?? "default"];
-      for (const name of names) declare(name, node);
-      if (isExported) for (const name of names) m.exported.set(flags.includes(ts.SyntaxKind.DefaultKeyword) ? "default" : name, name);
-      own.push(node);
+      /** 1つの const に並べた物は分ける。文ごと入れると、隣の部品を直しただけで変わったと言う */
+      const parts: [Node, string[]][] = ts.isVariableStatement(node) ? node.declarationList.declarations.map((d) => [d, bound(d.name)]) : [[node, [node.name?.getText(source) ?? "default"]]];
+      for (const [part, names] of parts) {
+        for (const name of names) declare(name, part);
+        if (isExported) for (const name of names) m.exported.set(flags.includes(ts.SyntaxKind.DefaultKeyword) ? "default" : name, name);
+        own.push(part);
+      }
     } else if (!ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)) {
       m.onLoad.push(node);
     }
@@ -246,8 +249,8 @@ const unwrapped = (ts: Ts, node: Node | undefined): Node | undefined => (node &&
 const initial = (ts: Ts, m: Module, name: string) => {
   const local = m.exported.get(name);
   if (typeof local !== "string") return undefined;
-  const statement = m.declared.get(local)?.[0];
-  return statement && ts.isVariableStatement(statement) ? unwrapped(ts, statement.declarationList.declarations.find((d) => d.name.getText(m.source) === local)?.initializer) : undefined;
+  const declared = m.declared.get(local)?.[0];
+  return declared && ts.isVariableDeclaration(declared) && declared.name.getText(m.source) === local ? unwrapped(ts, declared.initializer) : undefined;
 };
 
 /** 数・文字・並び・表だけで書いた値。ほかの書き方は undefined */
@@ -400,11 +403,11 @@ export const typescriptHome = (dir: string) =>
 export const pointedBy = (fixes: Fix[], left: number[]) => new Set(fixes.filter((f) => f.how !== "remove" || !left.includes(f.scene_id)).map((f) => f.scene_id));
 
 /** 元の結果の値は使わない。値を返さない版の動画も元にできるように、両方を今の道具で計算する */
-export const compared = (film: string, dir: string, fixes: Fix[]) => {
+export const compared = (film: string, dir: string, fixes: Fix[], now = root) => {
   const home = typescriptHome(dir);
-  const needed = [dir, root].flatMap((base) => [paths(film, base).design, paths(film, base).manifest]);
+  const needed = [dir, now].flatMap((base) => [paths(film, base).design, paths(film, base).manifest]);
   if (!home || !needed.every((f) => existsSync(f))) return null;
-  const [before, after] = [sceneShas(film, dir, home), sceneShas(film, root, home)];
+  const [before, after] = [sceneShas(film, dir, home), sceneShas(film, now, home)];
   if ([...before.values(), ...after.values()].includes(null)) return null;
   const pointed = pointedBy(fixes, [...after.keys()]);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((id) => !pointed.has(id) && before.get(id) !== after.get(id)).sort((a, b) => a - b);

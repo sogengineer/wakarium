@@ -105,7 +105,8 @@ export type Progress = {
   /** name と license は、注文で認めたときに、エンジンの一覧から取った物 */
   voice?: Said & { chosen: string | null; name?: string; license?: string | null };
   /** 注文の作業を始めた記録（job.ts start） */
-  job?: { order?: string | null; at: string; sha: string; pointed?: number[] };
+  /** sha は、始めの手順が終わった印。直しは、写す前に pointed だけを残す */
+  job?: { order?: string | null; at?: string; sha?: string; pointed?: number[] };
   viewer?: Noted;
   polish?: Noted;
   readings?: Noted;

@@ -13,8 +13,10 @@ const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量�
 
 const REVISED_UNCHECKED = "声の大きさは1本全体でそろえ直し、MP4 も圧縮し直すので、指していない場面の音量と画質がわずかに違うことがある";
 
-export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown) => {
-  const { src, design, mp4, poster } = paths(film);
+/** from は、MP4 を作った中身がある所。直しは固めた写しを渡し、後の書き換えを結果に混ぜない */
+export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown, from = root) => {
+  const { src, mp4, poster } = paths(film);
+  const { design } = paths(film, from);
   const plan = readJson<Design>(design);
   const local = (path: string) => relative(root, path);
   const list = <T>(name: string): T[] => (existsSync(join(src, name)) ? readJson<T[]>(join(src, name)) : []);
@@ -31,8 +33,8 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
 
   const stills = join(root, "out", `${film}-scenes`);
   mkdirSync(stills, { recursive: true });
-  const shas = sceneShas(film);
-  const scenes = scenesOf(film).map((timed) => {
+  const shas = sceneShas(film, from);
+  const scenes = scenesOf(film, from).map((timed) => {
     const scene = plan.scenes.find((s) => s.scene_id === timed.id) as Design["scenes"][number];
     const two = String(timed.id).padStart(2, "0");
     const still = join(stills, `s${two}.jpg`);
@@ -60,7 +62,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     decisions,
     differences: list("differences.json"),
     scenes,
-    ...(revised ? { changed_scenes: compared(film, revised.project_dir, revised.fixes)?.changed ?? null } : {}),
+    ...(revised ? { changed_scenes: compared(film, revised.project_dir, revised.fixes, from)?.changed ?? null } : {}),
     unchecked: [...ALWAYS_UNCHECKED, ...(revised ? [REVISED_UNCHECKED] : []), ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
     error: null,
   };

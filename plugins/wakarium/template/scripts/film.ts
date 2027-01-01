@@ -68,7 +68,7 @@ export const filesIn = (dir: string) =>
         .sort()
     : [];
 
-export const scenesOf = (film: string) => timeline(readJson<Design>(paths(film).design), readJson<Manifest>(paths(film).manifest), FPS);
+export const scenesOf = (film: string, base = root) => timeline(readJson<Design>(paths(film, base).design), readJson<Manifest>(paths(film, base).manifest), FPS);
 
 /** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
 export const writeEntry = (film: string, base = root) => {

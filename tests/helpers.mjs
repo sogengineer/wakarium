@@ -122,7 +122,7 @@ const args = process.argv.slice(2);
 const [, entry, , out] = args;
 const draw = async () => {
   const base = dirname(dirname(entry));
-  const film = basename(entry, ".tsx");
+  const film = basename(entry, ".tsx").replace(/\\.alone$/, "");
   const read = (path) => JSON.parse(fs.readFileSync(join(base, path), "utf8"));
   const { timeline } = await import(join(base, "src/parts/timeline.ts"));
   const original = base.endsWith(join(".film", "base"));
@@ -132,13 +132,14 @@ const draw = async () => {
   if (original && process.env.FAKE_DURING) fs.copyFileSync(...process.env.FAKE_DURING.split("\\n"));
   fs.mkdirSync(out, { recursive: true });
   for (const s of timeline(read("src/films/" + film + "/design.json"), read("public/voice/" + film + "/manifest.json"), 30))
-    for (let k = 0; k < s.length; k++) fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock ? "@" + s.from : "") + (painted.includes(s.id + ":" + k) ? " painted" : ""));
+    for (let k = 0; k < s.length; k++) fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock && k < 14 ? "@" + s.from : "") + (painted.includes(s.id + ":" + k) ? " painted" : ""));
 };
 if (args.includes("--sequence")) draw();
 else fs.writeFileSync(out, "raw");`,
   );
   const bin = join(project, "fake-bin");
   mkdirSync(bin, { recursive: true });
+  /** FAKE_CUT は、結果の画像を切り出す間に起こる書き換え（写す元と先） */
   /** FAKE_BYTES は音量を直した後の MP4 の大きさ、FAKE_SMALL は詰め直した後の大きさ。FAKE_LOG に、渡された引数を残す */
   tool(
     join(bin, "ffmpeg"),
@@ -146,6 +147,7 @@ else fs.writeFileSync(out, "raw");`,
 const args = process.argv.slice(2);
 if (args[0] === "-version") { console.log("ffmpeg version 8.0"); process.exit(0); }
 if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, args.join(" ") + "\\n");
+if (process.env.FAKE_CUT && args.at(-1).includes("-scenes")) fs.copyFileSync(...process.env.FAKE_CUT.split("\\n"));
 const small = args.at(-1).endsWith("small.mp4");
 const size = Number((small ? process.env.FAKE_SMALL : process.env.FAKE_BYTES) ?? 0);
 if (args.at(-1) === "-") console.error('{"input_i":"-inf"}'); else fs.writeFileSync(args.at(-1), size ? "x".repeat(size) : "made");`,

@@ -4,7 +4,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
@@ -127,11 +127,38 @@ const baseDir = () => {
   return typeof dir === "string" && existsSync(dir) ? dir : null;
 };
 
-/** 元の作業フォルダの中で動くと、lock と result.json が元を書き換える。何も書かずに断る */
+/** フォルダとファイルの実体。リンクはたどるので、名前が違っても同じ物は同じ値になる */
+const entitiesIn = (top: string) => {
+  const found = new Set<string>();
+  const visit = (path: string) => {
+    let is: ReturnType<typeof statSync>;
+    try {
+      is = statSync(path);
+    } catch {
+      return;
+    }
+    const key = `${is.dev}:${is.ino}`;
+    if (found.has(key)) return;
+    found.add(key);
+    if (is.isDirectory()) for (const name of readdirSync(path)) if (name !== "node_modules") visit(join(path, name));
+  };
+  visit(top);
+  return found;
+};
+
+/** 元の中で動くか、出力先などを元と共有していると、元を書き換える。何も書かずに断る */
 const refuseInBase = () => {
   const dir = baseDir();
-  if (dir === null || !within(dir, root)) return;
-  const error = { kind: "order_invalid", field: "base.project_dir", message: "作業フォルダが、元の作業フォルダと同じか、その中にある。別の新しいフォルダで始める" };
+  if (dir === null) return;
+  let message = "作業フォルダが、元の作業フォルダと同じか、その中にある。別の新しいフォルダで始める";
+  if (!within(dir, root)) {
+    const theirs = entitiesIn(dir);
+    /** 元を中に含むフォルダは、下の checkBase が理由を残して断るので、元の中身までは降りない */
+    const shared = within(root, dir) ? false : [...entitiesIn(root)].some((e) => theirs.has(e));
+    if (!shared) return;
+    message = "作業フォルダのフォルダかファイルが、元の作業フォルダの物とリンクでつながっている。別の新しいフォルダで始める";
+  }
+  const error = { kind: "order_invalid", field: "base.project_dir", message };
   console.log(JSON.stringify({ ok: false, error }));
   process.exit(1);
 };
@@ -280,22 +307,26 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
   const { fixes } = given;
   const dir = given.base.project_dir;
   const removals = fixes.filter((f) => f.how === "remove").map((f) => f.scene_id);
-  const { src, voice, images, design } = paths(film);
+  const { src, voice, images, design, progress } = paths(film);
   if (startedWith(film) !== sha) {
+    const pointed = fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id);
     const home = removals.length ? typescriptHome(dir) : root;
     const browser = findBrowser();
     if (removals.length && !(home && browser && existsSync(join(root, "node_modules/.bin/remotion")))) return fail("requirement_missing", "場面を外すには、絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡して、もう一度始める");
     setAsideOthers(sha);
     if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha, true);
+    /** 声の道具は注文を読まずにこれを見る。写す途中で止まっても、指していない場面の声は作り直せない */
+    mkdirSync(src, { recursive: true });
+    writeAtomic(progress, { job: { pointed } });
     copyBase(film, dir);
     if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
-    carry(film, dir);
+    carry(film, dir, pointed);
     try {
       removeScenes(film, removals, home as string, browser as string);
     } catch (e) {
       return fail("internal", (e as Error).message);
     }
-    record(film, "job", { at: new Date().toISOString(), sha, pointed: fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id) });
+    record(film, "job", { at: new Date().toISOString(), sha, pointed });
   }
   tryStatus(film);
   const scenes = readOr<Design>(design)?.scenes ?? [];

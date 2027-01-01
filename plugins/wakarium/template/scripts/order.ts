@@ -8,7 +8,7 @@ import { secondsOf } from "./beats.ts";
 import { type Design, type Draft, mentions } from "./design.ts";
 import { type EngineDown, engineAt, type ListedVoice } from "./engine.ts";
 import { isMain, paths, root, stop } from "./film.ts";
-import { fileSha } from "./gate.ts";
+import { fileSha, shaOf } from "./gate.ts";
 import { ROLES, TITLE } from "./rules.ts";
 import { titleFaults } from "./speakable.ts";
 
@@ -253,8 +253,10 @@ export const baseOf = ({ base, fixes }: ReviseOrder): { wrong: Fault[]; found: n
     if (done.design_sha !== base.design_sha) return no("base.design_sha", "元の result.json の design_sha が、base.design_sha と違う");
     const film = /^out\/([\w-]+)\.mp4$/.exec(done.video.path)?.[1];
     if (!film) return no("base.project_dir", `元の動画の場所が out/<名前>.mp4 でない: ${done.video.path}`);
-    const { mp4, design, src } = paths(film, dir);
+    const { mp4, design, src, made } = paths(film, dir);
     if (!existsSync(mp4) || fileSha(mp4) !== done.video.sha256) return no("base.project_dir", "元の MP4 が無いか、result.json に書いた物と違う");
+    /** 別の書き出しの絵と記録が残ったフォルダは、指した動画と違う絵を元にする */
+    if (!existsSync(made) || JSON.parse(readFileSync(made, "utf8")).mp4 !== shaOf(mp4)) return no("base.project_dir", `元の書き出しの記録（out/${film}.json）が、result.json の MP4 の物でない`);
     if (!existsSync(design) || fileSha(design) !== done.design_sha) return no("base.design_sha", "元の設計図が無いか、result.json に書いた物と違う");
     const plan: Design = JSON.parse(readFileSync(design, "utf8"));
     const absent = [...new Set(fixes.map((f) => f.scene_id))].filter((id) => !plan.scenes.some((s) => s.scene_id === id));

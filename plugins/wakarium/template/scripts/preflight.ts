@@ -25,20 +25,22 @@ const item = (name: string, found: string | null | undefined, ok = Boolean(found
 const [major, minor] = process.versions.node.split(".").map(Number);
 const [needMajor, needMinor] = MIN_NODE.split(".").map(Number);
 const browser = findBrowser(project);
-const engine = await engineAt()
-  .name()
-  .catch(() => null);
+/** 直しは、文を変えた時しか声を作らない。要る時は voice.ts がエンジンの停止を返すので、ここではつながない */
+const revision = isRevision(parseOrder(orderText() ?? "").given);
+const engine = revision
+  ? null
+  : await engineAt()
+      .name()
+      .catch(() => null);
 const items = [
   item("node", process.versions.node, major > needMajor || (major === needMajor && minor >= needMinor)),
   item("ffmpeg", version("ffmpeg", ["-version"])),
   item("ffprobe", version("ffprobe", ["-version"])),
   item("pnpm", version("pnpm", ["--version"]) ?? version("corepack", ["pnpm", "--version"])),
   { name: "browser", ok: browser !== null, version: null },
-  item("engine", engine),
+  ...(revision ? [] : [item("engine", engine)]),
 ];
-/** 直しは、文を変えた時しか声を作らない。要る時は voice.ts がエンジンの停止を返す */
-const spare = isRevision(parseOrder(orderText() ?? "").given) ? "engine" : null;
-const missing = items.filter((i) => !i.ok && i.name !== spare).map((i) => i.name);
+const missing = items.filter((i) => !i.ok).map((i) => i.name);
 const kind = missing.some((n) => n !== "engine") ? "requirement_missing" : "voice_engine_down";
 /** ブラウザは勝手に取りに行かないので、新しい作業フォルダでは、呼ぶ側が場所を渡す */
 const hint = missing.includes("browser") ? "。呼ぶ側が、手元の Chrome Headless Shell の場所を環境変数 FILM_BROWSER で渡す" : "";

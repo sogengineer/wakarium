@@ -155,12 +155,14 @@ const readings = () => {
   console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.ts --fill の後に make --only で作り直す`);
 };
 
-/** 直しで声を作ってよい場面。job.ts start が記録に残す。注文を読み直すと、読めないときに全部を作り直す */
+/** 直しで声を作ってよい場面。job.ts start の記録だけを見る。注文は、読めないことも渡されないこともある */
 const pointedScenes = (design: string) => {
   const progress = join(dirname(design), "progress.json");
-  if (!process.env.WAKARIUM_ORDER || !existsSync(progress)) return null;
-  const ids = (JSON.parse(readFileSync(progress, "utf8")) as Progress).job?.pointed;
-  return ids ? new Set(ids) : null;
+  if (!existsSync(progress)) return null;
+  const { job } = JSON.parse(readFileSync(progress, "utf8")) as Progress;
+  if (!job?.pointed) return null;
+  if (!job.sha) stop("止めた: 直しの始めの手順が終わっていない\n次: node scripts/job.ts start からやり直す");
+  return new Set(job.pointed);
 };
 
 const make = async () => {

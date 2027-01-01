@@ -141,17 +141,20 @@ if (revised) {
   );
   keep(film, "pictures", { of: inputs, changed: movedScenes(old, now, pointed) });
 }
-/** 見比べは長いので、その間の書き換えも見るように、後で照らす */
-if (inputsOf(film) !== inputs || notesOf(film) !== notes) {
+const unchanged = () => {
+  if (inputsOf(film) === inputs && notesOf(film) === notes) return;
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
-}
-const moved = order?.revise ? checkKept(film) : null;
+};
+if (!revised) unchanged();
+const moved = revised ? checkKept(film, source) : null;
 if (moved) {
   for (const f of [out, poster]) rmSync(f, { force: true });
   stop(moved, 1, "check_failed");
 }
-const result = order ? madeResult(film, order, Number(format.duration), run) : null;
+const result = order ? madeResult(film, order, Number(format.duration), run, source) : null;
+/** 直しは、見比べも結果の組み立ても長いので、その間の書き換えを全部の後で照らす */
+if (revised) unchanged();
 /** 別の注文に差し替わっていれば、できた物はその注文の動画ではない */
 if (orderChanged()) {
   for (const f of [out, poster]) rmSync(f, { force: true });
