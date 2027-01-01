@@ -24,7 +24,10 @@ export const wavSeconds = (buf: Buffer) => {
     if (id === "data") {
       /** ある分だけで数えると、途中で切れた音が、できた声として使い回される */
       if (size > buf.length - at - 8) throw new Error("WAV が途中で切れている");
-      return size / align / rate;
+      const sec = size / align / rate;
+      /** 標本化周波数や1標本の長さが0の音を通すと、秒数の無い声ができた行として使い回される */
+      if (!(Number.isFinite(sec) && sec > 0)) break;
+      return sec;
     }
     at += 8 + size + (size % 2);
   }

@@ -69,10 +69,10 @@ export const engine = async (use, { pace = 8, version = () => "1.0", fail = () =
       res.statusCode = 422;
       return res.end("読めない文");
     }
-    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }], drop: failure === "drop", short: failure === "short" }));
+    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }], drop: failure === "drop", short: failure === "short", mute: failure === "mute" }));
     const body = [];
     for await (const part of req) body.push(part);
-    const { accent_phrases, speedScale, drop, short } = JSON.parse(Buffer.concat(body));
+    const { accent_phrases, speedScale, drop, short, mute } = JSON.parse(Buffer.concat(body));
     const size = Math.round((beats(accent_phrases[0].moras.map((m) => m.text).join("")) / pace / speedScale) * 44100) * 2;
     const wav = Buffer.alloc(44 + size);
     wav.write("RIFF", 0);
@@ -80,7 +80,7 @@ export const engine = async (use, { pace = 8, version = () => "1.0", fail = () =
     wav.writeUInt32LE(16, 16);
     wav.writeUInt16LE(1, 20);
     wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(44100, 24);
+    wav.writeUInt32LE(mute ? 0 : 44100, 24);
     wav.writeUInt16LE(2, 32);
     wav.writeUInt16LE(16, 34);
     wav.write("data", 36);
