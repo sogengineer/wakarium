@@ -11,7 +11,7 @@ import { numberFault, RUBY, spokenFaults, unclear, WHICH } from "./speakable.ts"
 /** 壊れた設計図を受けるので、欠けうる項目のある形で見る。audit の有無は、下の missing が先に見る */
 type Checked = Draft & Required<Pick<Draft, "audit">> & { meta: { key_points: string[] } };
 type Say = (what: string) => void;
-type Known = { pace: number; facts: Set<string>; banned: string[] };
+type Known = { pace: number; facts: Set<string>; banned: string[]; follows: (id: number, before?: number) => boolean };
 
 const { values: opt, positionals: designs } = parseArgs({
   allowPositionals: true,
@@ -43,6 +43,10 @@ const len = (s?: string | null) => [...(s ?? "")].length;
 /** 注文があるときだけの照らし。環境変数 WAKARIUM_ORDER が無ければ null */
 const order: Order | null = readOrder();
 const round = (n: number) => Math.round(n * 10) / 10;
+/** 直しでは番号を詰めないので、元の並びと照らす。飛んでよいのは、外すと頼まれた場面だけ */
+const baseIds = order?.revise?.scene_ids;
+const removable = new Set(order?.revise?.fixes.filter((f) => f.how === "remove").map((f) => f.scene_id));
+const follows = (id: number, before?: number) => (baseIds ? baseIds.indexOf(id) > (before === undefined ? -1 : baseIds.indexOf(before)) : id === (before ?? 0) + 1);
 
 const fill = (path: string, d: Checked) => {
   /** 声と速さは、job.ts start が台本の前に測る。注文があるときは、それで秒を数える */
@@ -72,8 +76,8 @@ const checkTitle = (say: Say, d: Checked) => {
   if (s.on_screen_text?.headline !== title) say("題の場面の見出しが meta.title と違う");
   if (s.narration !== title) say("題の場面の声が meta.title と違う");
   if (!s.on_screen_text?.subtext) say("題の添え書き（subtext）が無い");
-  /** 題が注文されていれば、選ぶ物が無いので案は求めない */
-  if (order?.title) return;
+  /** 題が注文されていれば、選ぶ物が無いので案は求めない。直しも、題を選び直さない */
+  if (order?.title || order?.revise) return;
   if (options.length < TITLE.options) say(`題の案が${options.length}つ（${TITLE.options}つ以上）`);
   if (chosen.length !== 1 || chosen[0].title !== title) say("選んだ題の案が meta.title と違う");
 };
@@ -148,13 +152,13 @@ const checkLines = (say: Say, s: DraftScene, ids: Set<string>) => {
   for (const c of cues) if (!lines.some((l) => l.line_id === c.line_id)) say(`cues の ${c.line_id} が文に無い`);
 };
 
-const checkScene = (say: Say, s: DraftScene, before: DraftScene | undefined, ids: Set<string>, { pace, facts, banned }: Known) => {
+const checkScene = (say: Say, s: DraftScene, before: DraftScene | undefined, ids: Set<string>, { pace, facts, banned, follows }: Known) => {
   const isTitle = s.role === ORDER[0];
   const text = (s.lines ?? []).map((l) => l.caption).join("");
   const { headline = "", subtext = null } = s.on_screen_text ?? {};
   const elements = s.visual_spec?.elements ?? [];
 
-  if (s.scene_id !== (before?.scene_id ?? 0) + 1) say("scene_id が続いていない");
+  if (!follows(s.scene_id, before?.scene_id)) say(baseIds ? "scene_id の並びが元と違う（直しでは、足すのも並べ替えるのもできない）" : "scene_id が続いていない");
   if (text !== s.narration) say("narration と字幕の連結が違う");
   checkLines(say, s, ids);
   if (len(text) < SCENE_CHARS.min || len(text) > SCENE_CHARS.max) say(`声が${len(text)}字（${SCENE_CHARS.min}〜${SCENE_CHARS.max}字）`);
@@ -245,7 +249,9 @@ const checkWhole = (say: Say, d: Checked) => {
   if (meta.key_points.length < KEY_POINTS.min || meta.key_points.length > KEY_POINTS.max) say(`要点が${meta.key_points.length}つ（${KEY_POINTS.min}〜${KEY_POINTS.max}つ）`);
   for (const p of POINT_NUMBERS) if (has(p) !== Number(p) <= meta.key_points.length) say(`要点${p} と、その場面の有る無しが合わない`);
   if (audit.terms.length > TERMS) say(`新しい言葉が${audit.terms.length}つ（${TERMS}つまで）`);
-  for (const t of audit.terms) if (!opt.short && t.scene_id > scenes.length - CLOSING_SCENES) say(`新しい言葉「${t.term}」が、最後の${CLOSING_SCENES}場面に出る`);
+  for (const id of baseIds ?? []) if (!ids.has(id) && !removable.has(id)) say(`場面${id} が、外すと頼まれていないのに無い`);
+  const closing = baseIds ? (scenes.at(-CLOSING_SCENES)?.scene_id ?? 0) : scenes.length - CLOSING_SCENES + 1;
+  for (const t of audit.terms) if (!opt.short && t.scene_id >= closing) say(`新しい言葉「${t.term}」が、最後の${CLOSING_SCENES}場面に出る`);
   if (audit.questions.length < 1) say("audit.questions が空");
   for (const q of audit.questions) if (!q.scene_ids?.length || q.scene_ids.some((id) => !ids.has(id))) say(`問い「${q.question}」に答える場面が無い`);
 };
@@ -266,6 +272,7 @@ for (const path of designs) {
         .split("\n")
         .map((w) => w.trim())
         .filter(Boolean),
+      follows,
     };
     const ids = new Set<string>();
     for (const [i, s] of d.scenes.entries()) checkScene((what) => out.push(`場面${s.scene_id}: ${what}`), s, d.scenes[i - 1], ids, known);

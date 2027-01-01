@@ -2,15 +2,15 @@
  * 注文の1件の作業。始める・失敗を伝える・様子（status.json）と結果（result.json）を書く。
  * どちらも作業フォルダの直下に置き、中の場所は作業フォルダからの相対で書く。頼んだプログラムが読む。
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
 import type { Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { isMain, paths, root, stop } from "./film.ts";
-import { list, RESULT, record, rendered } from "./gate.ts";
-import { DEFAULT_SPEED, materialFaults, type Order, orderedVoice, orderText, parseOrder, titleTiming } from "./order.ts";
+import { inputsOf, list, RESULT, record, rendered } from "./gate.ts";
+import { baseOf, DEFAULT_SPEED, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
 const PHASE_OF: Record<string, (typeof PHASES)[number]> = {
@@ -120,11 +120,30 @@ const heldByOther = (me: Lock) => {
   return !mineIs(lock, me) && alive(lock) ? lock.pid : null;
 };
 
+const within = (dir: string, path: string) => {
+  const to = relative(realpathSync(dir), realpathSync(path));
+  return !to.startsWith("..") && !isAbsolute(to);
+};
+const baseDir = () => {
+  const dir = (parseOrder(orderText() ?? "").given as { base?: { project_dir?: unknown } } | null)?.base?.project_dir;
+  return typeof dir === "string" && existsSync(dir) ? dir : null;
+};
+
+/** 元の作業フォルダの中で動くと、lock と result.json が元を書き換える。何も書かずに断る */
+const refuseInBase = () => {
+  const dir = baseDir();
+  if (dir === null || !within(dir, root)) return;
+  const error = { kind: "order_invalid", field: "base.project_dir", message: "作業フォルダが、元の作業フォルダと同じか、その中にある。別の新しいフォルダで始める" };
+  console.log(JSON.stringify({ ok: false, error }));
+  process.exit(1);
+};
+
 /**
  * 同じ作業フォルダを、2つの実行で同時に書かない。前の持ち主が終わっていれば引き継ぐ。
  * 引き継ぎは、古い lock の中身ごとに1つしか作れない権利を取った物だけがする。
  */
 export const hold = () => {
+  refuseInBase();
   const me = myself();
   const mine = `${LOCK}.${process.pid}.part`;
   writeFileSync(mine, JSON.stringify({ ...me, at: new Date().toISOString() }));
@@ -220,11 +239,29 @@ const tryStatus = (film: string) => {
   }
 };
 
+type Fail = (kind: Failure, message: string, field?: string | null) => never;
+
+/** 直しの元を、声のエンジンを呼ばず、何も写さないうちに確かめる */
+const checkBase = (film: string, order: ReviseOrder, fail: Fail) => {
+  const { wrong, found } = baseOf(order);
+  if (!found) return fail("order_invalid", wrong.map((w) => w.message).join("、"), wrong[0].field);
+  const dir = order.base.project_dir;
+  const no = (message: string) => fail("order_invalid", message, "base.project_dir");
+  if (within(root, dir)) no("元の作業フォルダが、作業フォルダの中にある。別の場所の新しいフォルダで始める");
+  if (film !== found.film) no(`直しでは、動画の名前を元と同じ「${found.film}」にする`);
+  const counting = (base: string) => textOf(join(base, "src/parts/timeline.ts"));
+  if (counting(dir) !== counting(root)) no("作った時と秒の数え方が違う。新しい注文にする");
+  const made = readOr<{ inputs?: string }>(paths(film, dir).made);
+  if (made?.inputs !== inputsOf(film, dir)) no("元の動画を書き出した後に、設計図か声か絵のコードが変わっている");
+  const checked = spawnSync(process.execPath, [join(root, "scripts/check-design.ts"), paths(film, dir).design], { encoding: "utf8" });
+  if (checked.status !== 0) no(`元の動画が、今の決まりに合わない。新しい注文にする\n${(checked.stdout + checked.stderr).trim()}`);
+};
+
 const start = async (film: string) => {
   const text = orderText();
   if (text === null) stop("注文が渡されていない（環境変数 WAKARIUM_ORDER）", 2, "order_invalid");
   hold();
-  const fail = (kind: Failure, message: string, field: string | null = null): never => {
+  const fail: Fail = (kind, message, field = null) => {
     failure(kind, message, field);
     console.log(JSON.stringify({ ok: false, error: { kind, field, message } }));
     process.exit(1);
@@ -234,6 +271,10 @@ const start = async (film: string) => {
   if (!finished) rmSync(RESULT, { force: true });
   const { given, wrong } = parseOrder(text);
   if (wrong.length) fail("order_invalid", wrong.map((w) => w.message).join("、"), wrong[0].field);
+  if (isRevision(given)) {
+    checkBase(film, given, fail);
+    fail("internal", "直す元の動画は確かめた。直して書き出す手順は、まだ入っていない");
+  }
   const order = given as Order;
   const [lost] = materialFaults(order);
   if (lost) fail("order_invalid", lost.message, lost.field);
