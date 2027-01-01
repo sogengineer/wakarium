@@ -8,11 +8,12 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSyn
 import { basename, isAbsolute, join, relative } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
-import { filesIn, isMain, paths, root, stop } from "./film.ts";
+import { filesIn, isMain, paths, root, stop, writeWhole } from "./film.ts";
 import { changedSince, inputsOf, list, RESULT, record, rendered } from "./gate.ts";
 import { baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 import { carry, copyBase, removeScenes } from "./revise.ts";
 import { typescriptHome } from "./scene-sha.ts";
+import { findBrowser } from "./stage.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
 const PHASE_OF: Record<string, (typeof PHASES)[number]> = {
@@ -38,12 +39,7 @@ export const STATUS = join(root, "status.json");
 const LOCK = join(root, "job.lock");
 
 const textSha = (text: string | null) => (text === null ? null : createHash("sha256").update(text).digest("hex"));
-/** 途中まで書けた JSON を読ませないように、別名で書いて改名する */
-const writeAtomic = (path: string, value: unknown) => {
-  const part = `${path}.${process.pid}.part`;
-  writeFileSync(part, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(part, path);
-};
+const writeAtomic = (path: string, value: unknown) => writeWhole(path, `${JSON.stringify(value, null, 2)}\n`);
 const readOr = <T>(path: string): T | null => {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -287,14 +283,19 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
   const { src, voice, images, design } = paths(film);
   if (startedWith(film) !== sha) {
     const home = removals.length ? typescriptHome(dir) : root;
-    if (!home) return fail("requirement_missing", "場面を外すには、絵のコードを読む部品が要る。このフォルダで pnpm install をしてから、もう一度始める");
+    const browser = findBrowser();
+    if (removals.length && !(home && browser && existsSync(join(root, "node_modules/.bin/remotion")))) return fail("requirement_missing", "場面を外すには、絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡して、もう一度始める");
     setAsideOthers(sha);
     if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha, true);
     copyBase(film, dir);
     if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
     carry(film, dir);
-    removeScenes(film, removals, home);
-    record(film, "job", { at: new Date().toISOString(), sha });
+    try {
+      removeScenes(film, removals, home as string, browser as string);
+    } catch (e) {
+      return fail("internal", (e as Error).message);
+    }
+    record(film, "job", { at: new Date().toISOString(), sha, pointed: fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id) });
   }
   tryStatus(film);
   const scenes = readOr<Design>(design)?.scenes ?? [];

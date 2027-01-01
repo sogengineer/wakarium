@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
-import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
+import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry, writeWhole } from "./film.ts";
 import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, type Fix, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
 import { compared } from "./scene-sha.ts";
 
@@ -33,7 +33,7 @@ export const readProgress = (film: string): Progress => (existsSync(paths(film).
 /** 注文で作る間の記録には、注文の印を付ける。注文が変われば、台本から後の記録が全部古くなる */
 export const record = <K extends keyof Progress>(film: string, key: K, value: Progress[K]) => {
   const stamp = orderText() === null ? {} : { order: orderSha() };
-  writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
+  writeWhole(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
 };
 
 const filmsIn = (base: string) => join(base, "src/films");

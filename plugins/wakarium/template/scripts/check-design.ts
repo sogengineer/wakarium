@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import { type Draft, type DraftImage, type DraftScene, forgotten, unsettled } from "./design.ts";
+import { writeWhole } from "./film.ts";
 import { against, type Difference, type Order, readOrder } from "./order.ts";
 import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONGEST_SEC, ORDERED_SCENE_AIM, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 import { numberFault, RUBY, spokenFaults, unclear, WHICH } from "./speakable.ts";
@@ -60,7 +61,7 @@ const fill = (path: string, d: Checked) => {
     s.duration_sec = secondsOf(lines, paceOf(d));
   }
   d.meta.total_duration_sec = round(d.scenes.reduce((sum, s) => sum + s.duration_sec, 0));
-  writeFileSync(path, `${JSON.stringify(d, null, 2)}\n`);
+  writeWhole(path, `${JSON.stringify(d, null, 2)}\n`);
 };
 
 const checkTitle = (say: Say, d: Checked) => {

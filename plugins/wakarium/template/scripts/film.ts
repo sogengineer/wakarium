@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
@@ -45,6 +45,13 @@ export const paths = (film: string, base = root) => {
     poster: join(base, "out", `${film}.jpg`),
     made: join(base, "out", `${film}.json`),
   };
+};
+
+/** 書きかけで道具が止まると、始め直しが読めないので、別名で書いて改名する。点の名は filesIn が数えない */
+export const writeWhole = (path: string, data: string | Buffer) => {
+  const part = join(dirname(path), `.${basename(path)}.${process.pid}.part`);
+  writeFileSync(part, data);
+  renameSync(part, path);
 };
 
 export const readJson = <T>(path: string): T => {

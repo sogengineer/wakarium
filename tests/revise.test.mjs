@@ -579,7 +579,8 @@ for (const [name, at] of [["writeFileSync", 0], ["renameSync", 1]]) {
   const real = fs[name];
   fs[name] = (...args) => {
     const [tool, path, has] = (process.env.KILL ?? "").split("|");
-    if (tool && process.argv[1]?.endsWith(tool) && String(args[at]).endsWith(path) && (!has || String(args[1]).includes(has))) process.kill(process.pid, "SIGKILL");
+    const body = () => (at ? fs.readFileSync(args[0], "utf8") : String(args[1]));
+    if (tool && process.argv[1]?.endsWith(tool) && String(args[at]).endsWith(path) && (!has || body().includes(has))) process.kill(process.pid, "SIGKILL");
     return real(...args);
   };
 }
@@ -660,3 +661,107 @@ test("コードの字に出ない絵の違いも、書き出した絵を元と�
     });
     assert.deepEqual(contents(first), before);
   }));
+
+test("直しの注文を渡したままでも、新しい作業フォルダを作れる", async () => {
+  give();
+  await within(envFor(second, ""), async () => {
+    const made = await run("new-project.ts", join(work, "ordered"));
+    assert.equal(made.code, 0, made.out);
+  });
+});
+
+test("直しの途中で注文が読めなくなっても、指していない場面の声は作り直さない", () =>
+  engine(async (url, asked) => {
+    const project = await newProject("lost-order");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const before = wavs(project);
+      rmSync(orderPath);
+      const made = await voice(project, url);
+      assert.equal(made.code, 0, made.out);
+      assert.equal(calls(asked), 0);
+      assert.deepEqual(wavs(project), before);
+    });
+  }));
+
+test("声の一覧を書いている途中で道具が落ちても、同じ注文で声を作り直せる", () =>
+  engine(async (url) => {
+    const project = await newProject("half-written");
+    const half = join(work, "half.cjs");
+    /** 書き込みの半分で落とす */
+    put(
+      half,
+      `const fs = require("node:fs");
+const real = fs.writeFileSync;
+fs.writeFileSync = (path, data, ...rest) => {
+  if (String(path).includes("manifest.json")) {
+    real(path, String(data).slice(0, String(data).length / 2));
+    process.kill(process.pid, "SIGKILL");
+  }
+  return real(path, data, ...rest);
+};
+require("node:module").syncBuiltinESMExports();
+`,
+    );
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      change(paths(film, project).design, (d) => (sceneOf(d, 5).lines[0].speech = sceneOf(d, 5).lines[0].speech.replace("本は", "ほんは")));
+      const env = extra.env;
+      extra.env = { ...env, NODE_OPTIONS: `--require ${half}` };
+      const dead = await voice(project, url);
+      extra.env = env;
+      assert.notEqual(dead.code, 0, dead.out);
+      await begin(project);
+      const made = await voice(project, url);
+      assert.equal(made.code, 0, made.out);
+    });
+  }));
+
+test("外すと後の場面の絵だけが変わる場面は、書き出しを待たずに、外さずに残す", () =>
+  engine(async (url) => {
+    const project = await newProject("clocked");
+    give();
+    await within({ ...envFor(project, url), FAKE_CLOCK: "9" }, async () => {
+      const { revise } = await begin(project);
+      assert.deepEqual(revise.removed, []);
+      assert.deepEqual(revise.not_removed, [{ scene_id: 8, why: "外すと、残りの場面9の絵が変わる" }]);
+    });
+  }));
+
+test("絵を比べている間にコードが変わったら、MP4 を残さず、できたと言わない", () =>
+  engine(async (url) => {
+    const project = await newProject("changing");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      await reread(project, url);
+      await finish(project);
+      rmSync(join(project, "result.json"));
+      rmSync(paths(film, project).made);
+      await begin(project);
+      const { figures } = paths(film, project);
+      const reverted = join(work, "reverted.tsx");
+      put(reverted, `${readFileSync(figures, "utf8")}\n`);
+      extra.env = { ...extra.env, FAKE_DURING: `${reverted}\n${figures}` };
+      const { code, out } = await script(project, "render.ts", film);
+      assert.notEqual(code, 0, out);
+      assert.match(out, /書き出している間に中身が変わった/);
+      assert.ok(!existsSync(paths(film, project).mp4));
+      assert.equal(json(join(project, "result.json")).outcome, "failed");
+    });
+  }));
+
+test("声のエンジンが止まっていても、直しの開始の確かめは通る", async () => {
+  give();
+  await within(envFor(second, "http://127.0.0.1:9"), async () => {
+    const { out } = await script(second, "preflight.ts");
+    const told = JSON.parse(out);
+    assert.equal(told.items.find((i) => i.name === "engine").ok, false);
+    assert.doesNotMatch(told.error?.message ?? "", /engine/);
+    put(orderPath, NEW);
+    const fresh = JSON.parse((await script(second, "preflight.ts")).out);
+    assert.match(fresh.error.message, /engine/);
+  });
+});

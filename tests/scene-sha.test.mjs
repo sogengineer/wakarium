@@ -210,3 +210,15 @@ test("値を作れない場面は null にする", () => {
   assert.equal(found.get(2), null);
   assert.match(found.get(3), /^[0-9a-f]{64}$/);
 });
+
+test("共有の部品が外へ出す名前と値の対応を入れ替えると、使う場面が変わったと言う", { skip }, () => {
+  const swapped = copied((base) => {
+    put(base, "src/films/demo/colors.ts", 'const x = "red";\nconst y = "blue";\nexport { x as A, y as B };\n');
+    edit(base, FIGURES, 'import { Badge, LABEL } from "./bits";', 'import { Badge, LABEL } from "./bits";\nimport { A, B } from "./colors";');
+    edit(base, FIGURES, "<div>五の絵</div>", "<div style={{ color: A, background: B }}>五の絵</div>");
+  });
+  assert.deepEqual(
+    differs((base) => edit(base, "src/films/demo/colors.ts", "x as A, y as B", "y as A, x as B"), swapped),
+    [5],
+  );
+});

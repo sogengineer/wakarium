@@ -1,12 +1,13 @@
 /** 直しの作業フォルダを作る。job.ts の start は新しい注文の順番を持つので、写すのと外すのは分ける */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { FPS } from "../src/parts/timeline.ts";
 import type { Design, Progress } from "./design.ts";
-import { filesIn, paths, readJson, root, scenesOf } from "./film.ts";
+import { filesIn, paths, readJson, root, scenesOf, writeWhole } from "./film.ts";
 import { orderSha } from "./gate.ts";
 import type { Decision, Difference } from "./order.ts";
+import { type Drawing, draw, movedScenes } from "./pictures.ts";
 import { sceneShas } from "./scene-sha.ts";
 
 /** 道具（scripts/*.ts）は今の版を使うので、scripts からは、配った部品の控えだけを写す */
@@ -18,9 +19,7 @@ const copy = (from: string, to: string) => {
   const bytes = readFileSync(from);
   if (existsSync(to) && readFileSync(to).equals(bytes)) return;
   mkdirSync(dirname(to), { recursive: true });
-  const part = join(dirname(to), `.${basename(to)}.part`);
-  writeFileSync(part, bytes);
-  renameSync(part, to);
+  writeWhole(to, bytes);
 };
 const shared = (base: string) =>
   filesIn(join(base, "src"))
@@ -40,7 +39,7 @@ export const copyBase = (film: string, dir: string) => {
   }
 };
 
-const write = (path: string, value: unknown) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+const write = (path: string, value: unknown) => writeWhole(path, `${JSON.stringify(value, null, 2)}\n`);
 
 /** 引き継ぐ記録は、確かめた中身の値を持つので、直して変われば手順がやり直しを求める。題とコマは引き継がない */
 export const carry = (film: string, dir: string) => {
@@ -64,8 +63,20 @@ const without = (plan: Design, id: number, seconds: number) => {
   if (target_sec) target_sec[0] = Math.max(1, Math.round((target_sec[0] - seconds) * 10) / 10);
 };
 
+/** コードに出ない違い（始まる時刻を出す絵など）は、書き出しの最後でなく、外す前に絵で見つける */
+const drawnDifferently = (film: string, original: Drawing, browser: string) => {
+  try {
+    const now = draw(film, root, browser);
+    const left = new Set(now.scenes.map((s) => s.id));
+    const moved = movedScenes(original, now, new Set(original.scenes.map((s) => s.id).filter((id) => !left.has(id))));
+    return moved.length ? `外すと、残りの場面${moved.join("・")}の絵が変わる` : null;
+  } catch (e) {
+    return `外すと、絵を描けなくなる: ${(e as Error).message}`;
+  }
+};
+
 /** 外せないわけ。外せたときは null で、設計図は外した物になっている */
-const tryRemove = (film: string, id: number, typescriptFrom: string) => {
+const tryRemove = (film: string, id: number, typescriptFrom: string, original: Drawing, browser: string) => {
   const { design } = paths(film);
   const plan = readJson<Design>(design);
   const before = sceneShas(film, root, typescriptFrom);
@@ -80,22 +91,24 @@ const tryRemove = (film: string, id: number, typescriptFrom: string) => {
     return faults.map((l) => l.trim()).join("、") || checked.stderr.trim();
   }
   const moved = [...sceneShas(film, root, typescriptFrom)].filter(([n, value]) => value === null || value !== before.get(n)).map(([n]) => n);
-  return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべが変わる` : null;
+  return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべが変わる` : drawnDifferently(film, original, browser);
 };
 
 /** まとめて外すと、どの場面が決まりを壊すか言えないので、1つずつ外す */
-export const removeScenes = (film: string, ids: number[], typescriptFrom: string) => {
+export const removeScenes = (film: string, ids: number[], typescriptFrom: string, browser: string) => {
+  if (!ids.length) return;
+  const original = draw(film, root, browser);
   const { src, design, decisions } = paths(film);
   const decided: Decision[] = [];
   const differences: Difference[] = [];
   const least = readJson<Design>(design).meta.target_sec?.[0];
   for (const id of ids) {
     const kept = readFileSync(design, "utf8");
-    const why = tryRemove(film, id, typescriptFrom);
+    const why = tryRemove(film, id, typescriptFrom, original, browser);
     const field = `fixes.${id}.remove`;
     if (why === null) decided.push({ field, value: "外した", why: "直しの注文で頼まれた" });
     else {
-      writeFileSync(design, kept);
+      writeWhole(design, kept);
       differences.push({ field, ref: id, asked: `場面${id}を外す`, did: "外さなかった", why });
     }
   }

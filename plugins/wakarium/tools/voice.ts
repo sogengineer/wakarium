@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
-import type { Design, Manifest, ManifestLine, SpokenVoice } from "../template/scripts/design.ts";
+import type { Design, Manifest, ManifestLine, Progress, SpokenVoice } from "../template/scripts/design.ts";
 import { DEFAULT_URL, EngineDown, engineAt, RATE, SAMPLE_TEXT, wavSeconds } from "../template/scripts/engine.ts";
+import { writeWhole } from "../template/scripts/film.ts";
 import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
@@ -154,17 +155,12 @@ const readings = () => {
   console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.ts --fill の後に make --only で作り直す`);
 };
 
-/** 直しの注文で指した場面の番号。ここは元の作業フォルダの場所を知らないので、注文の fixes だけを読む */
-const pointedScenes = () => {
-  const path = process.env.WAKARIUM_ORDER;
-  if (!path) return null;
-  let given: { kind?: string; fixes?: { scene_id: number; how: string }[] } | null = null;
-  /** 新しい注文では注文を読まなかったので、読めなくてもここでは止めない */
-  try {
-    given = JSON.parse(readFileSync(path, "utf8"));
-  } catch {}
-  if (given?.kind !== "revise" || !Array.isArray(given.fixes)) return null;
-  return new Set(given.fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id));
+/** 直しで声を作ってよい場面。job.ts start が記録に残す。注文を読み直すと、読めないときに全部を作り直す */
+const pointedScenes = (design: string) => {
+  const progress = join(dirname(design), "progress.json");
+  if (!process.env.WAKARIUM_ORDER || !existsSync(progress)) return null;
+  const ids = (JSON.parse(readFileSync(progress, "utf8")) as Progress).job?.pointed;
+  return ids ? new Set(ids) : null;
 };
 
 const make = async () => {
@@ -173,7 +169,7 @@ const make = async () => {
   const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.ts try で聞き比べてもらい、選ばれた WAV を voice.ts pace --picked に渡す");
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
-  const pointed = pointedScenes();
+  const pointed = pointedScenes(opt.design);
   if (pointed && opt.silent) stop("止めた: 直しでは、無音の声を作らない");
   if (voice && !pointed) await sameEngine(voice);
   mkdirSync(opt.out, { recursive: true });
@@ -201,13 +197,13 @@ const make = async () => {
       const l = lines[at];
       const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
       const file = `${l.line_id}.wav`;
-      writeFileSync(join(out, file), wav);
+      writeWhole(join(out, file), wav);
       made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
     }
   };
   await Promise.all([worker(), worker()]);
   const lineup = made.filter((l) => l !== undefined);
-  writeFileSync(join(opt.out, "manifest.json"), `${JSON.stringify({ lines: made }, null, 1)}\n`);
+  writeWhole(join(opt.out, "manifest.json"), `${JSON.stringify({ lines: made }, null, 1)}\n`);
   const sec = lineup.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${lineup.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
   const spoken = new Map(lineup.map((l) => [l.line_id, l.duration_sec]));

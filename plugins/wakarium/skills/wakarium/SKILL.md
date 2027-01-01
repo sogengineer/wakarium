@@ -133,7 +133,7 @@ Then, inside it:
 
 The order names the finished video (`base.project_dir`, `base.order_id`, `base.design_sha`) and lists `fixes`, each with a `scene_id`, a `how` and a `note` (`null` means none). You still work in a new folder. Only read the base folder; never write in it.
 
-**Start** in the same way, with the base's film name (`video.path` in its `result.json` is `out/<name>.mp4`). `job.ts start` copies the film from the base and removes the scenes to remove, so there is nothing to write from scratch: no new brief, fact table or plan. There is no material; the facts are the copied `facts.md`. If it says that parts are missing for removing a scene, run `pnpm install` in the new folder and start again. Its reply has `revise`: the fixes, the scenes `removed`, and those `not_removed` with the reason. Removing is already settled; do not remove or restore a scene yourself.
+**Start** in the same way, with the base's film name (`video.path` in its `result.json` is `out/<name>.mp4`). `job.ts start` copies the film from the base and removes the scenes to remove, so there is nothing to write from scratch: no new brief, fact table or plan. To remove a scene it draws the video, so run `pnpm install` in the new folder first when `fixes` has `remove`, and expect the start to take a while. `preflight.ts` does not require the speech engine for a revision; `voice.ts make` asks for it only when a line changed. There is no material; the facts are the copied `facts.md`. If it says that parts are missing for removing a scene, install them and start again. Its reply has `revise`: the fixes, the scenes `removed`, and those `not_removed` with the reason. Removing is already settled; do not remove or restore a scene yourself.
 
 **Fix only the scenes in `fixes`.**
 

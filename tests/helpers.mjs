@@ -125,10 +125,14 @@ const draw = async () => {
   const film = basename(entry, ".tsx");
   const read = (path) => JSON.parse(fs.readFileSync(join(base, path), "utf8"));
   const { timeline } = await import(join(base, "src/parts/timeline.ts"));
-  const painted = base.endsWith(join(".film", "base")) ? [] : (process.env.FAKE_PAINT ?? "").split(",");
+  const original = base.endsWith(join(".film", "base"));
+  const painted = original ? [] : (process.env.FAKE_PAINT ?? "").split(",");
+  /** FAKE_CLOCK の場面は、始まるコマを絵に出す。FAKE_DURING は、元を描く間に起こる書き換え（写す元と先） */
+  const clock = Number(process.env.FAKE_CLOCK);
+  if (original && process.env.FAKE_DURING) fs.copyFileSync(...process.env.FAKE_DURING.split("\\n"));
   fs.mkdirSync(out, { recursive: true });
   for (const s of timeline(read("src/films/" + film + "/design.json"), read("public/voice/" + film + "/manifest.json"), 30))
-    for (let k = 0; k < s.length; k++) fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (painted.includes(s.id + ":" + k) ? " painted" : ""));
+    for (let k = 0; k < s.length; k++) fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock ? "@" + s.from : "") + (painted.includes(s.id + ":" + k) ? " painted" : ""));
 };
 if (args.includes("--sequence")) draw();
 else fs.writeFileSync(out, "raw");`,

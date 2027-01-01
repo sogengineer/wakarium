@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { engineAt } from "./engine.ts";
 import { root } from "./film.ts";
+import { isRevision, orderText, parseOrder } from "./order.ts";
 import { findBrowser } from "./stage.ts";
 
 const MIN_NODE = "22.18";
@@ -35,7 +36,9 @@ const items = [
   { name: "browser", ok: browser !== null, version: null },
   item("engine", engine),
 ];
-const missing = items.filter((i) => !i.ok).map((i) => i.name);
+/** 直しは、文を変えた時しか声を作らない。要る時は voice.ts がエンジンの停止を返す */
+const spare = isRevision(parseOrder(orderText() ?? "").given) ? "engine" : null;
+const missing = items.filter((i) => !i.ok && i.name !== spare).map((i) => i.name);
 const kind = missing.some((n) => n !== "engine") ? "requirement_missing" : "voice_engine_down";
 /** ブラウザは勝手に取りに行かないので、新しい作業フォルダでは、呼ぶ側が場所を渡す */
 const hint = missing.includes("browser") ? "。呼ぶ側が、手元の Chrome Headless Shell の場所を環境変数 FILM_BROWSER で渡す" : "";

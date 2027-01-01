@@ -8,9 +8,10 @@ import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
 import { checkKept, inputsOf, record as keep, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
-import { movedPictures } from "./pictures.ts";
+import { draw, frozen, movedScenes } from "./pictures.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
+import { pointedBy } from "./scene-sha.ts";
 import { browserPath } from "./stage.ts";
 import { takeTitle } from "./title.ts";
 
@@ -38,7 +39,7 @@ pass(film, "render", () => {
 writeStatus(film, "rendering");
 typecheck(film);
 
-const { entry, manifest, still, made, mp4: out, poster } = paths(film);
+const { manifest, still, made, mp4: out, poster } = paths(film);
 const inputs = inputsOf(film);
 const notes = notesOf(film);
 const scenes = scenesOf(film);
@@ -59,9 +60,15 @@ const run = (cmd: string, args: string[]) => {
   return r;
 };
 
+/** 直しは、固めた写しから MP4 を書き出し、同じ写しを元と見比べる */
+const revised = order?.revise;
+const source = revised ? frozen(film, root, "now") : root;
+if (revised && inputsOf(film, source) !== inputs) stop("書き出している間に中身が変わった。もう一度流す", 1);
+const fromCopy = revised ? [`--public-dir=${join(source, "public")}`, "--bundle-cache=false"] : [];
+
 /** ここから MP4 を作り直すので、前の made を消す。残すと、途中で強制終了された後に読まれる */
 if (order) rmSync(RESULT, { force: true });
-run(join(root, "node_modules/.bin/remotion"), ["render", entry, "Film", raw, "--log=error", `--browser-executable=${browser}`]);
+run(join(root, "node_modules/.bin/remotion"), ["render", paths(film, source).entry, "Film", raw, ...fromCopy, "--log=error", `--browser-executable=${browser}`]);
 
 const goal = "I=-16:TP=-1.5:LRA=11";
 // biome-ignore lint/style/noNonNullAssertion: ffmpeg が成功すれば、測った値の JSON は必ず出る
@@ -124,12 +131,21 @@ if (!checks.every(([, ok]) => ok)) {
     1,
   );
 }
+/** 直しは、結果を書く直前に、指していない場面が元のままかを、書き出した絵でも比べる */
+if (revised) {
+  const old = draw(film, frozen(film, revised.project_dir, "base"), browser);
+  const now = draw(film, source, browser);
+  const pointed = pointedBy(
+    revised.fixes,
+    now.scenes.map((s) => s.id),
+  );
+  keep(film, "pictures", { of: inputs, changed: movedScenes(old, now, pointed) });
+}
+/** 見比べは長いので、その間の書き換えも見るように、後で照らす */
 if (inputsOf(film) !== inputs || notesOf(film) !== notes) {
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 }
-/** 直しは、結果を書く直前に、指していない場面が元のままかを、書き出した絵でも比べる */
-if (order?.revise) keep(film, "pictures", { of: inputs, changed: movedPictures(film, order.revise.project_dir, order.revise.fixes, browser, run) });
 const moved = order?.revise ? checkKept(film) : null;
 if (moved) {
   for (const f of [out, poster]) rmSync(f, { force: true });

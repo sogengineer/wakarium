@@ -202,8 +202,8 @@ const collector = (ts: Ts, base: string, modules: Map<string, Module>) => {
     for (const node of m.declared.get(name) ?? []) visit(m, node);
     const from = m.imported.get(name);
     if (!from) return;
-    /** 別の名で読み込むと、指す先を入れ替えても定義の字が変わらないことがある */
-    if (from.name !== name) pieces.set(`${relative(base, m.file)} ${name}`, [from.spec, from.name]);
+    /** 名前と指す先の対応も残す。入れ替えても、定義の字は変わらないことがある */
+    pieces.set(`${relative(base, m.file)} ${name}`, [from.spec, from.name]);
     follow(m, from);
   };
   const follow = (m: Module, { spec, name }: From) => {
@@ -216,6 +216,8 @@ const collector = (ts: Ts, base: string, modules: Map<string, Module>) => {
   const take = (m: Module, name: string) => {
     reach(m);
     const out = m.exported.get(name);
+    if (typeof out === "string") pieces.set(`${relative(base, m.file)} export ${name}`, [out]);
+    else if (out && "spec" in out) pieces.set(`${relative(base, m.file)} export ${name}`, [out.spec, out.name]);
     if (typeof out === "string") return use(m, out);
     if (out && "spec" in out) return follow(m, out);
     if (out) return visit(m, out);
