@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -593,9 +593,13 @@ test("作り直しの片付けは道具が作った古い音だけを消し、�
     assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
     const own = [`${lines[0].line_id}.wav`, `${lines[0].line_id}.2.wav`, `${lines[0].line_id}.0123456789abcdef.wav`];
     for (const name of own) writeFileSync(join(out, name), "聞き比べ用");
+    /** 読めない物が置かれていても、声は完成する */
+    symlinkSync(join(out, "no-such.wav"), join(out, "preview.wav"));
+    mkdirSync(join(out, `${lines[0].line_id}.fedcba9876543210.wav`));
     const old = listed(out)[1].file;
     const again = spoken("own-changed", (d) => (d.scenes[1].lines[0].speech = "作り直した2番の文です。"));
     assert.equal((await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out, "--only", "s02-1")).code, 0);
+    assert.equal((await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out)).code, 0);
     for (const name of own) assert.equal(readFileSync(join(out, name), "utf8"), "聞き比べ用", name);
     assert.ok(!existsSync(join(out, old)), old);
     matching(out);

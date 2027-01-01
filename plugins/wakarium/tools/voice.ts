@@ -241,11 +241,17 @@ const make = async () => {
   const lineup = made.filter((l) => l !== undefined);
   /** 由来を確かめずに消すと、利用者が置いた音まで失う */
   const kept = new Set(lineup.map((l) => l.file));
+  const listedSha = new Map([...before.values()].map((m) => [m.file, m.sha]));
+  const named = (name: string) => lines.some((l) => name.startsWith(`${l.line_id}.`) && /^[0-9a-f]{16}\.wav$/.test(name.slice(l.line_id.length + 1)));
   for (const name of readdirSync(out)) {
-    if (!name.endsWith(".wav") || kept.has(name)) continue;
-    const sha = fingerprint(readFileSync(join(out, name)));
-    const ours = lines.some((l) => name === wavName(l.line_id, sha)) || [...before.values()].some((m) => m.file === name && m.sha === sha);
-    if (ours) rmSync(join(out, name));
+    /** 道具が作りうる名前でない物まで開くと、利用者の物が読めないだけで作成が失敗する */
+    if (kept.has(name) || !(listedSha.has(name) || named(name))) continue;
+    try {
+      const sha = fingerprint(readFileSync(join(out, name)));
+      if (sha === listedSha.get(name) || lines.some((l) => name === wavName(l.line_id, sha))) rmSync(join(out, name));
+    } catch {
+      /** 声はもうそろっているので、古い音の片付けの失敗で作成を失敗にしない */
+    }
   }
   const sec = lineup.reduce((sum, l) => sum + l.duration_sec, 0);
   console.log(`${lineup.length}文 声の合計 ${sec.toFixed(1)}秒${opt.silent ? "（無音）" : ""} → ${opt.out}`);
