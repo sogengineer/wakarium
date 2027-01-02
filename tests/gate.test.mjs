@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { engine, extra, fakeRenderer, node, picture, run, sample, tools, whole, work } from "./helpers.mjs";
+import { engine, extra, fakeRenderer, node, picture, run, sample, tools, triedWav, whole, work } from "./helpers.mjs";
 import { plugin, repo } from "./plugin.mjs";
 
 const project = join(work, "gate");
@@ -43,7 +43,7 @@ const fakeRender = () => {
 const pick = async (url, design, speaker = "7") => {
   const out = join(work, "tried");
   await run("voice.ts", "try", "--url", url, "--design", design, "--line", "s02-1", "--speaker", speaker, "--out", out);
-  return run("voice.ts", "pace", "--url", url, "--design", design, "--picked", join(out, `voice-${speaker}-x1.wav`));
+  return run("voice.ts", "pace", "--url", url, "--design", design, "--picked", triedWav(out, { speaker, engine: "にせ 1.0" }));
 };
 const make = (url, ...more) => run("voice.ts", "make", "--url", url, "--design", at.design, "--out", at.voice, ...more);
 
@@ -680,7 +680,8 @@ test("SKILL.md とプロンプトの命令は、書いてあるとおりに流�
       "{{SHOTS}}": join(work, "shots"),
       "<folder>": tried,
       "<ids>": "7,8",
-      "<picked.wav>": join(tried, "voice-7-x1.wav"),
+      /** try を流す前は名が分からないので、その命令を埋めるときに探す */
+      "<picked.wav>": () => triedWav(tried, { speaker: "7", engine: "にせ 1.0" }),
       "<words.txt>": words,
       "<viewer.json>": join(work, "viewer.json"),
       "<narration.json>": join(work, "narration.json"),

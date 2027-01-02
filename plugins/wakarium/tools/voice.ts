@@ -93,21 +93,35 @@ const sample = async () => {
   console.log(JSON.stringify({ ok: true, file: opt.out, seconds: Number(wavSeconds(wav).toFixed(2)), text: SAMPLE_TEXT, speaker: found.speaker, name: found.name, speed, engine: await engine.name() }));
 };
 
+/** 識別子を縮めると、残りの字だけが違うエンジンを表示で見分けられない */
+const engineLabel = ({ engine: name, engine_uuid }: Pick<SpokenVoice, "engine" | "engine_uuid">) => `${name}${engine_uuid ? `（識別子 ${engine_uuid}）` : ""}`;
+
+/** 名にエンジンが無いと、別のエンジンの同じ番号・速さの声が、前の音と記録を上書きする */
+const sampleName = ({ speaker, speed, engine: name, engine_uuid }: SpokenVoice) => {
+  const readable = [...name.replace(/[^\p{L}\p{N}._]+/gu, "-")].slice(0, 40).join("");
+  /** 読める字だけでは、空白と - の違いや、大文字を分けないディスクで、別のエンジンが同じ名になる */
+  const mark = createHash("sha256")
+    .update(`${name}\0${engine_uuid ?? ""}`)
+    .digest("hex")
+    .slice(0, 8);
+  return `voice-${speaker}-x${speed}-${readable}-${mark}.wav`;
+};
+
 const tryVoices = async () => {
   if (!opt.speaker || !opt.out || !opt.design || !opt.line) stop(USAGE);
   const line = readDesign(opt.design)
     .scenes.flatMap((s) => s.lines)
     .find((l) => l.line_id === opt.line);
   if (!line) stop(`${opt.line} は設計図に無い`);
-  const name = await engine.name();
+  const identity = await engine.identity();
   mkdirSync(opt.out, { recursive: true });
   for (const speaker of opt.speaker.split(",")) {
-    const voice = { speaker, speed, engine: name };
+    const voice = { speaker, speed, ...identity };
     const { wav, kana } = await say(line.speech, voice);
-    const file = join(opt.out, `voice-${speaker}-x${speed}.wav`);
+    const file = join(opt.out, sampleName(voice));
     writeFileSync(file, wav);
     writeFileSync(`${file}.json`, JSON.stringify(voice));
-    console.log(`${file} 速さ${speed} ${wavSeconds(wav).toFixed(1)}秒 読み: ${kana}`);
+    console.log(`${file} エンジン: ${engineLabel(voice)} 声: ${speaker} 速さ${speed} ${wavSeconds(wav).toFixed(1)}秒 読み: ${kana}`);
   }
 };
 
@@ -116,8 +130,10 @@ const readDesign = (path: string): Design => JSON.parse(readFileSync(path, "utf8
 const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 
 const sameEngine = async (voice: SpokenVoice) => {
-  const now = await engine.name();
-  if (voice.engine !== now) stop(`止めた: 声を選んだときのエンジン（${voice.engine}）と、いまのエンジン（${now}）が違う\n次: 元のエンジンを起こすか、voice.ts try で選び直してもらう`);
+  const now = await engine.identity();
+  /** 識別子は、記録といまの片方に無ければ照らさない。前の版で選んだ声が使えなくなる */
+  const otherProduct = voice.engine_uuid && now.engine_uuid && voice.engine_uuid !== now.engine_uuid;
+  if (voice.engine !== now.engine || otherProduct) stop(`止めた: 声を選んだときのエンジン（${engineLabel(voice)}）と、いまのエンジン（${engineLabel(now)}）が違う\n次: 元のエンジンを起こすか、voice.ts try で選び直してもらう`);
 };
 
 const pace = async () => {
@@ -160,7 +176,7 @@ const make = async () => {
   const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.ts try で聞き比べてもらい、選ばれた WAV を voice.ts pace --picked に渡す");
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
-  if (voice) await sameEngine(voice);
+  if (voice && meta.voice) await sameEngine(meta.voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
   const out = opt.out;

@@ -1,5 +1,6 @@
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,15 +54,26 @@ export const whole = () => {
 /** 試験のために作った、架空の画像の控え */
 export const picture = (more = {}) => ({ id: "hall", name: "架空の図書館", shows: "架空の図書館の入口", kind: "場所", file: "images/demo/hall.png", bytes: 5, page: "https://example.org/hall", author: "見本の作者", license: "CC BY 4.0", credit: "「入口」見本の作者 / CC BY 4.0", scene_ids: [4], ...more });
 
+/** 聞き比べのフォルダの記録から、番号・速さ・エンジンの合う WAV を探す。ファイルの名の作り方は試験に写さない */
+export const triedWav = (dir, { speaker, speed = 1, engine }) => {
+  const found = readdirSync(dir).filter((file) => {
+    if (!file.endsWith(".wav.json")) return false;
+    const voice = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    return voice.speaker === speaker && voice.speed === speed && voice.engine === engine;
+  });
+  assert.equal(found.length, 1, `合う声が1つでない: ${found.join(",")}`);
+  return join(dir, found[0].slice(0, -".json".length));
+};
+
 /** 1秒に pace 拍で話す、にせのエンジン */
-export const engine = async (use, { pace = 8, version = () => "1.0" } = {}) => {
+export const engine = async (use, { pace = 8, version = () => "1.0", brand = "にせ", uuid } = {}) => {
   const asked = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     asked.push(`${req.method} ${url.pathname} ${url.searchParams.get("speaker") ?? ""}`.trim());
     if (url.pathname === "/speakers") return res.end(JSON.stringify([{ name: "声A", speaker_uuid: "u-a", styles: [{ id: 7, name: "ふつう" }] }]));
     if (url.pathname === "/aivm_models") return res.end(JSON.stringify({ m: { manifest: { license: "# 架空の利用条件 1.0\n本文", speakers: [{ uuid: "u-a" }] } } }));
-    if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: "にせ" }));
+    if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: brand, uuid }));
     if (url.pathname === "/version") return res.end(JSON.stringify(version()));
     if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
     const body = [];

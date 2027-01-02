@@ -3,6 +3,7 @@
  * 道具ごとに失敗の伝え方が違うので、ここでは止めずに投げる。
  */
 import { beats } from "./beats.ts";
+import type { SpokenVoice } from "./design.ts";
 
 export const DEFAULT_URL = "http://127.0.0.1:10101";
 export const RATE = 44100;
@@ -42,10 +43,12 @@ export const engineAt = (url = process.env.TTS_URL ?? DEFAULT_URL) => {
   const post = (path: string, params: Record<string, string>, body?: object) => ask(path, params, { method: "POST", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
 
   /** 番号は、エンジンや版が違えば別の声を指す */
-  const name = async () => {
-    const { brand_name, name: own }: { brand_name?: string; name: string } = await (await ask("/engine_manifest")).json();
-    return `${brand_name ?? own} ${await (await ask("/version")).json()}`;
+  const identity = async (): Promise<Pick<SpokenVoice, "engine" | "engine_uuid">> => {
+    const { brand_name, name: own, uuid }: { brand_name?: string; name: string; uuid?: string } = await (await ask("/engine_manifest")).json();
+    const engine = `${brand_name ?? own} ${await (await ask("/version")).json()}`;
+    return uuid ? { engine, engine_uuid: uuid } : { engine };
   };
+  const name = async () => (await identity()).engine;
   const voices = async (): Promise<ListedVoice[]> => {
     const speakers: { name: string; speaker_uuid?: string; styles: { id: number; name: string }[] }[] = await (await ask("/speakers")).json();
     return speakers.flatMap((s) => s.styles.map((style) => ({ speaker: String(style.id), name: `${s.name}（${style.name}）`, uuid: s.speaker_uuid ?? null })));
@@ -80,5 +83,5 @@ export const engineAt = (url = process.env.TTS_URL ?? DEFAULT_URL) => {
     }
     return Number((said / sec).toFixed(2));
   };
-  return { url, name, voices, licenses, say, pace };
+  return { url, identity, name, voices, licenses, say, pace };
 };
