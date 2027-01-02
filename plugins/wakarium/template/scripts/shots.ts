@@ -11,8 +11,8 @@ import { takeTitle } from "./title.ts";
 
 const [film, outDir, pick = "all"] = process.argv.slice(2);
 if (!film || !outDir) stop("使い方: node scripts/shots.ts <動画の名前> <出すフォルダ> [場面の番号を , で。書かなければ全部]");
-pass(film, "shots");
 if (orderText() !== null) hold();
+pass(film, "shots");
 writeStatus(film, "drawing");
 typecheck(film);
 

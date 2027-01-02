@@ -155,7 +155,7 @@ The order names the finished video (`base.project_dir`, `base.order_id`, `base.d
 
 **Records.** Add to `decisions.json` one entry with the field `fixes.<scene number>.<how>` for each fix you made, and one for `title` when you rewrote it. For a fix you did not make, add to `differences.json` instead, with that field and the scene number as `ref`. The tool has already written entries for removed and kept scenes; keep them. The voice and the pictures carry over from the base. `step.ts` says which checks are due again, and the title card needs `approve title --order` again. It stops when a scene outside `fixes` changed or a fix is missing: put the scene back, or make the fix.
 
-`result.json` then has `changed_scenes`, the numbers of the scenes outside `fixes` that changed. It is empty when the video is made. Rendering a revision takes much longer: it also draws the original and the revised video frame by frame and compares the pictures of the scenes outside `fixes`.
+`result.json` then has `changed_scenes`, the numbers of the scenes outside `fixes` that changed. It is empty when the video is made. A revision takes much longer: before the title card, the frame check and the render, the tool draws the original and the revised video frame by frame and compares the pictures of the scenes outside `fixes`. `step.ts` only reads the last comparison; when it says the pictures have not been compared yet, run the command it names. Give these commands time.
 
 ## Steps
 

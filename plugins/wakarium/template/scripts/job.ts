@@ -9,10 +9,9 @@ import { basename, join } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { filesIn, isMain, paths, readJson, root, stop, within, writeWhole } from "./film.ts";
-import { changedSince, inputsOf, list, RESULT, record, rendered, sameAsMade } from "./gate.ts";
+import { comparedBefore, inputsOf, list, RESULT, record, rendered, sameAsMade } from "./gate.ts";
 import { baseDir, baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 import { carry, copyBase, removeScenes } from "./revise.ts";
-import { typescriptHome } from "./scene-sha.ts";
 import { findBrowser } from "./stage.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
@@ -232,14 +231,14 @@ export const writeStatus = (film: string, phase?: (typeof PHASES)[number]) => {
 
 const emptied = { design_sha: null, video: null, title_card: null, used: null, decisions: null, differences: null, scenes: null };
 export const writeResult = (body: Record<string, unknown>) => writeAtomic(RESULT, { version: 1, order_id: orderId(), order_sha: textSha(orderText()), ...body });
-/** 番号はエージェントの申告にしない。計算できなくても失敗は残すので、そのときは null */
+/** 番号はエージェントの申告にせず、道具が描いて比べた結果を読む。いまの中身を比べていなければ null */
 const changedNow = () => {
   const { given, wrong } = parseOrder(orderText() ?? "");
   if (wrong.length || !isRevision(given)) return {};
   try {
     const { found } = baseOf(given);
     const started = found && startedWith(found.film) === textSha(orderText());
-    return { changed_scenes: started ? (changedSince(found.film, given.base.project_dir, given.fixes)?.changed ?? null) : null };
+    return { changed_scenes: started ? (comparedBefore(found.film)?.changed ?? null) : null };
   } catch {
     return { changed_scenes: null };
   }
@@ -300,9 +299,8 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
   const { src, voice, images, design, progress } = paths(film);
   if (startedWith(film) !== sha) {
     const pointed = fixes.filter((f) => f.how !== "remove").map((f) => f.scene_id);
-    const home = removals.length ? typescriptHome(dir) : root;
     const browser = findBrowser();
-    if (removals.length && !(home && browser && existsSync(join(root, "node_modules/.bin/remotion")))) return fail("requirement_missing", "場面を外すには、絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡して、もう一度始める");
+    if (removals.length && !(browser && existsSync(join(root, "node_modules/.bin/remotion")))) return fail("requirement_missing", "場面を外すには、絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡して、もう一度始める");
     /** 作ってよい声は元の設計図で決める。直した設計図で決めると、文を移すだけで作り直せる */
     const locked = readJson<Design>(paths(film, dir).design)
       .scenes.filter((s) => !pointed.includes(s.scene_id))
@@ -317,7 +315,7 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
     if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
     carry(film, dir, started);
     try {
-      removeScenes(film, removals, home as string, browser as string);
+      removeScenes(film, removals, browser as string);
     } catch (e) {
       return fail("internal", (e as Error).message);
     }

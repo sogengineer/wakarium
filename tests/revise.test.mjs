@@ -14,6 +14,7 @@ await run("new-project.ts", second);
 const load = (name) => import(pathToFileURL(join(second, name)));
 const gate = await load("scripts/gate.ts");
 const { sceneShas } = await load("scripts/scene-sha.ts");
+const { drawAlone } = await load("scripts/pictures.ts");
 const { paths } = await load("scripts/film.ts");
 const { delegated, faults, HOWS } = await load("scripts/order.ts");
 const film = "demo";
@@ -60,10 +61,11 @@ export const roadmap = { labels: ["頼む", "待つ", "借りる"], show: { scen
 `;
 
 /** 直しの元になる動画を、新しい注文で1本書き出す */
+const firstArgs = join(work, "first-args.txt");
 const makeFirst = () =>
   engine(async (url) => {
     put(orderPath, NEW);
-    await within(envFor(first, url), async () => {
+    await within({ ...envFor(first, url), FAKE_ARGS: firstArgs }, async () => {
       const at = paths(film, first);
       const script = async (name, ...args) => {
         const { code, out } = await node(join(first, "scripts", name), ...args);
@@ -123,6 +125,32 @@ const BAD_ORDERS = {
   外すとほかの直し: [(o) => (o.fixes = [FIX, { ...FIX, how: "remove" }]), "fixes", /並べられない/],
   上限が文字列: [(o) => (o.max_bytes = "10"), "max_bytes", /整数でない/],
 };
+
+test("新しい注文の動画は、後で描き直す絵と同じように、1ページで順に書き出す", () => {
+  const runs = readFileSync(firstArgs, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(runs.length, 2, "MP4 と、場面を見比べる値の絵");
+  for (const args of runs) assert.ok(args.includes("--concurrency=1"), args.join(" "));
+  assert.equal(json(source.made).one_page, true);
+});
+
+test("様子を読むだけの呼び出しは、絵を描かない", () =>
+  engine(async (url) => {
+    const project = await newProject("looking");
+    give();
+    const log = join(work, "looking-args.txt");
+    await within({ ...envFor(project, url), FAKE_ARGS: log }, async () => {
+      await begin(project);
+      await reread(project, url);
+      for (const what of ["viewer", "polish", "readings"]) await ok(project, "step.ts", film, "done", what, join(work, "said.txt"));
+      rmSync(log, { force: true });
+      const { out } = await script(project, "step.ts", film);
+      assert.match(out, /まだ元の動画と比べていない/);
+      assert.ok(!existsSync(log));
+    });
+  }));
 
 test("直しの注文の形の誤りは、欄と理由を返す。正しい注文には、指摘が無い", () => {
   assert.deepEqual(faults(structuredClone(REVISE)), []);
@@ -219,6 +247,8 @@ test("元の動画が注文の指した物と違えば、頼む前の検査も�
       /** 同じ設計図で絵だけ違う、後の書き出しの絵と記録が残った形 */
       [source.made, (t) => JSON.stringify({ ...JSON.parse(t), mp4: "0" }), "base.project_dir", /書き出しの記録/],
       [source.design, (t) => `${t}\n`, "base.design_sha", /設計図/],
+      /** 1ページで順に描いた印の無い、前の道具の動画 */
+      [source.made, (t) => JSON.stringify({ ...JSON.parse(t), one_page: undefined }), "base.project_dir", /新しい注文にする/],
     ])
       await spoiled(path, change, () => differs(field, want));
     assert.deepEqual(contents(first), before, "元の作業フォルダは読むだけ");
@@ -485,32 +515,6 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
         },
       ],
       共有の部品: [[1, 2, 3, 4, 6, 7, 9, 10, 11], (p) => edit(join(p, "src/parts/Film.tsx"), "top: 920", "top: 900")],
-      ...Object.fromEntries(
-        Object.entries({
-          読み込んだ時に呼ぶ定義: 'const spread = () => document.head.append(document.createElement("style"));\nconst ready = spread();\nexport const Wide = () => <div>{String(ready)}</div>;\n',
-          描く時に呼ぶ関数: 'const spread = () => document.head.append(document.createElement("style"));\nexport const Wide = () => {\n  spread();\n  return <div>広い絵</div>;\n};\n',
-        }).map(([name, code]) => [
-          name,
-          [
-            [1, 2, 3, 4, 6, 7, 9, 10, 11],
-            (p) => {
-              const { figures } = paths(film, p);
-              put(join(figures, "../wide.tsx"), code);
-              edit(figures, 'import "../../parts/theme";', 'import "../../parts/theme";\nimport { Wide } from "./wide";');
-              edit(figures, "const S5: FC = () => <div>絵5番</div>;", "const S5: FC = () => <Wide />;");
-            },
-          ],
-        ]),
-      ),
-      指した場面の部品が画面に足す文: [
-        [1, 2, 3, 4, 6, 7, 9, 10, 11],
-        (p) => {
-          const { figures } = paths(film, p);
-          put(join(figures, "../wide.tsx"), 'document.body.style.letterSpacing = "0.3em";\nexport const Wide = () => <div>広い絵</div>;\n');
-          edit(figures, 'import "../../parts/theme";', 'import "../../parts/theme";\nimport { Wide } from "./wide";');
-          edit(figures, "const S5: FC = () => <div>絵5番</div>;", "const S5: FC = () => <Wide />;");
-        },
-      ],
     };
     for (const [name, [want, spoil]] of Object.entries(SPOILS)) {
       const copy = join(work, `spoiled-${name}`);
@@ -617,7 +621,7 @@ test("外すと決まりが壊れるか、残りの場面の絵が変わる場�
       assert.match(why.get(1), /題/);
       assert.match(why.get(2), /何の動画か/);
       assert.match(why.get(3), /結論/);
-      assert.match(why.get(4), /残りの場面[\d・]+の絵か道しるべが変わる/);
+      assert.match(why.get(4), /絵を描けなくなる: Error: 道しるべ: 場面4 が無い$/);
       assert.match(why.get(9), /残りの場面10・11の絵か道しるべが変わる/);
       assert.match(why.get(10), /まとめ/);
       assert.match(why.get(6), /概要が合わせて/);
@@ -627,11 +631,12 @@ test("外すと決まりが壊れるか、残りの場面の絵が変わる場�
       differences.map((d) => [d.field, d.ref]),
       [1, 2, 3, 4, 9, 10, 6, 7].map((id) => [`fixes.${id}.remove`, id]),
     );
-    /** 絵のコードを読む部品は、直した作業フォルダの物を使う */
-    const [was, now] = [sceneShas(film, first, project), sceneShas(film, project, project)];
+    const now = sceneShas(film, project, drawAlone(film, project, envFor(project, url).FILM_BROWSER));
     assert.deepEqual(
       [...now],
-      [...was].filter(([id]) => id !== 8 && id !== 5),
+      json(made)
+        .scenes.filter((s) => s.scene_id !== 8 && s.scene_id !== 5)
+        .map((s) => [s.scene_id, s.content_sha]),
     );
   }));
 
@@ -858,7 +863,7 @@ test("外すと後の場面の絵だけが変わる場面は、書き出しを�
     await within({ ...envFor(project, url), FAKE_CLOCK: "9" }, async () => {
       const { revise } = await begin(project);
       assert.deepEqual(revise.removed, []);
-      assert.deepEqual(revise.not_removed, [{ scene_id: 8, why: "外すと、残りの場面9の絵が変わる" }]);
+      assert.deepEqual(revise.not_removed, [{ scene_id: 8, why: "外すと、残りの場面9の絵か道しるべが変わる" }]);
     });
   }));
 
@@ -941,7 +946,8 @@ test("直しの MP4 と見比べる絵は、同じ条件で描く。倍率が違
       .map((line) => JSON.parse(line).slice(4));
     const shared = (args) => args.filter((a) => !/^--(sequence|image-format=|public-dir=)/.test(a));
     const [mp4, ...drawn] = [...runs.filter((a) => !a.includes("--sequence")), ...runs.filter((a) => a.includes("--sequence"))];
-    assert.equal(drawn.length, 4);
+    /** 題の手前で1度、書き出しでもう1度、元と直した物を2通りずつ描く */
+    assert.equal(drawn.length, 8);
     for (const args of drawn) assert.deepEqual(shared(args), shared(mp4));
   }));
 

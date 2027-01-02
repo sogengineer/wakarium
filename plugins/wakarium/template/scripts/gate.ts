@@ -7,7 +7,9 @@ import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
 import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry, writeWhole } from "./film.ts";
 import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, type Fix, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
+import { frozen } from "./pictures.ts";
 import { compared } from "./scene-sha.ts";
+import { findBrowser } from "./stage.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -254,28 +256,42 @@ const checkOrder = (film: string) => {
   return avoidedInPictures(film, order.avoid ?? []);
 };
 
-/** コードから作る値の違いに、書き出した絵の違いを足した物 */
-export const changedSince = (film: string, dir: string, fixes: Fix[], base = root) => {
-  const found = compared(film, dir, fixes, base);
-  if (!found) return null;
+/** 元と直した物を描いて比べ、指していない場面と指した場面の結果を残す。長いので、書き出しの手前でだけ描く */
+export const comparePictures = (film: string, base: string, original: string, fixes: Fix[]) => {
+  const browser = findBrowser();
+  if (!browser || !existsSync(join(root, "node_modules/.bin/remotion"))) throw new Error("絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡す");
+  const of = inputsOf(film, base);
+  const { changed, still, shas } = compared(film, original, base, fixes, browser);
+  record(film, "pictures", { of, changed, still });
+  return shas;
+};
+
+/** 中身と注文が同じ間は、前に描いた結果を使う。無ければ null */
+export const comparedBefore = (film: string, base = root) => {
   const { pictures } = readProgress(film);
-  const seen = pictures?.of === inputsOf(film, base) ? pictures : null;
-  return { ...found, changed: [...new Set([...found.changed, ...(seen?.changed ?? [])])].sort((a, b) => a - b), still: seen?.still ?? [] };
+  return pictures?.of === inputsOf(film, base) && pictures.order === orderSha() ? pictures : null;
 };
 
 /** from は、元を読む場所。書き出しは固めた写しを渡し、途中の書き換えを混ぜない */
-export const checkKept = (film: string, base = root, from = readOrder()?.revise?.project_dir) => {
+export const checkKept = (film: string, drawing = false, base = root, from?: string) => {
   const order = readOrder();
   if (!order?.revise) return null;
   const { project_dir: dir, fixes } = order.revise;
-  const original = from as string;
-  const there = paths(film, original);
+  const there = paths(film, from ?? dir);
   if (!sameAsMade(film, dir)) return "直しの元の設計図か声か絵か部品の版が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
-  if (voiceKey(readJson<Design>(paths(film, base).design).meta.voice) !== voiceKey(readJson<Design>(there.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
+  const plan = readJson<Design>(paths(film, base).design);
+  if (voiceKey(plan.meta.voice) !== voiceKey(readJson<Design>(there.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
   /** 描画は、元も直した物もこの作業フォルダの設定で描くので、違いは絵の比較に出ない */
   if (partsOf(root) !== partsOf(dir)) return "描く部品の版か描画の設定が、元の動画と違う\n次: package.json・pnpm-lock.yaml・remotion.config.ts・tsconfig.json を元のとおりに戻す";
-  const found = changedSince(film, original, fixes, base);
-  if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";
+  if (drawing && !comparedBefore(film, base)) {
+    try {
+      comparePictures(film, base, from ?? frozen(film, dir, "base"), fixes);
+    } catch (e) {
+      return `元の動画と絵を比べられない: ${(e as Error).message}\n次: 直す`;
+    }
+  }
+  const found = comparedBefore(film, base);
+  if (!found) return `いまの中身の絵を、まだ元の動画と比べていない\n次: node scripts/title.ts ${film}`;
   if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
   const list = join(paths(film).src, "differences.json");
   const said = existsSync(list) ? readJson<Difference[]>(list) : [];
@@ -283,8 +299,9 @@ export const checkKept = (film: string, base = root, from = readOrder()?.revise?
   for (const { scene_id: id, how } of fixes) {
     const excused = said.some((d) => d.field === `fixes.${id}.${how}` && d.ref === id);
     if (how === "remove") {
-      if (excused !== found.after.has(id)) out.push(excused ? `場面${id} は、外さなかったと書いたのに無い` : `場面${id} を外す直しが入っていない`);
-    } else if (!excused && (found.before.get(id) === found.after.get(id) || found.still.includes(id))) out.push(`場面${id} の直し（${how}）が入っていない`);
+      const left = plan.scenes.some((s) => s.scene_id === id);
+      if (excused !== left) out.push(excused ? `場面${id} は、外さなかったと書いたのに無い` : `場面${id} を外す直しが入っていない`);
+    } else if (!excused && found.still.includes(id)) out.push(`場面${id} の直し（${how}）が入っていない`);
   }
   return out.length ? `頼まれた直しと合わない: ${out.join("、")}\n次: 直すか、直さない理由を differences.json に書く（field は fixes.<番号>.<直し方>、ref は場面の番号）` : null;
 };
@@ -307,7 +324,7 @@ export const rendered = (film: string) => {
 
 const CHECK = "node scripts/step.ts";
 
-type Step = { key: string; name: string; ordered?: boolean; revised?: boolean; show: (film: string) => string | null; next: (film: string) => string };
+type Step = { key: string; name: string; ordered?: boolean; revised?: boolean; show: (film: string, drawing?: boolean) => string | null; next: (film: string) => string };
 
 /** 手順の順に並べる。show は、いま何が足りないか（足りていれば null） */
 const STEPS: Step[] = [
@@ -445,10 +462,10 @@ const steps = () => {
 };
 
 /** 前の手順が欠けると後の手順は読めないので、最初に足りない物で止める */
-export const missing = (film: string, what: keyof typeof NEEDS) => {
+export const missing = (film: string, what: keyof typeof NEEDS, drawing = false) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
   for (const s of steps().filter((x) => keys.includes(x.key))) {
-    const [why, told] = s.show(film)?.split("\n次: ") ?? [];
+    const [why, told] = s.show(film, drawing)?.split("\n次: ") ?? [];
     /** 人がいないので、了承の言葉のファイルでなく、注文と照らす */
     if (why) return { ...s, why, next: (told ?? s.next(film)).replace(/(approve \w+) <[^>]+>/g, orderText() === null ? "$&" : "$1 --order") };
   }
@@ -463,7 +480,8 @@ export const list = (film: string) => {
 };
 
 export const pass = (film: string, what: keyof typeof NEEDS, refused?: () => void) => {
-  const m = missing(film, what);
+  /** 絵を描いて比べるのは、題・コマ・書き出しの手前だけ。様子を読むだけの呼び出しでは描かない */
+  const m = missing(film, what, true);
   if (m) {
     refused?.();
     stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);

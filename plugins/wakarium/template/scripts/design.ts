@@ -116,5 +116,5 @@ export type Progress = {
   frames?: Noted & { left: string[] };
 };
 
-/** out/<動画の名前>.json */
-export type Made = { inputs: string; parts?: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null; notes?: string | null };
+/** out/<動画の名前>.json。one_page は、注文の動画を1ページで順に描いた印 */
+export type Made = { inputs: string; parts?: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null; notes?: string | null; one_page?: boolean };

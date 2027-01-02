@@ -8,7 +8,6 @@ import { filesIn, paths, readJson, root, scenesOf, writeWhole } from "./film.ts"
 import { orderSha } from "./gate.ts";
 import type { Decision, Difference } from "./order.ts";
 import { type Drawing, draw, movedScenes } from "./pictures.ts";
-import { sceneShas } from "./scene-sha.ts";
 
 /** 道具（scripts/*.ts）は今の版を使うので、scripts からは、配った部品の控えだけを写す */
 const FILES = ["scripts/shipped.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "remotion.config.ts", "tsconfig.json"];
@@ -63,23 +62,25 @@ const without = (plan: Design, id: number, seconds: number) => {
   if (target_sec) target_sec[0] = Math.max(1, Math.round((target_sec[0] - seconds) * 10) / 10);
 };
 
-/** コードに出ない違い（始まる時刻を出す絵など）は、書き出しの最後でなく、外す前に絵で見つける */
+/** 残りの場面の絵が変わるかは、書き出しの最後でなく、外す時に描いて見つける */
 const drawnDifferently = (film: string, original: Drawing, browser: string) => {
   try {
     const now = draw(film, root, browser);
     const left = new Set(now.scenes.map((s) => s.id));
     const moved = movedScenes(original, now, new Set(original.scenes.map((s) => s.id).filter((id) => !left.has(id))));
-    return moved.length ? `外すと、残りの場面${moved.join("・")}の絵が変わる` : null;
+    return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべが変わる` : null;
   } catch (e) {
-    return `外すと、絵を描けなくなる: ${(e as Error).message}`;
+    /** 頼んだ人が読むので、描く道具の出力は、原因の行だけを返す */
+    const said = (e as Error).message;
+    const cause = said.split("\n").find((l) => /^\s*\w*Error\b/.test(l));
+    return `外すと、絵を描けなくなる: ${cause?.trim() ?? said.slice(-300)}`;
   }
 };
 
 /** 外せないわけ。外せたときは null で、設計図は外した物になっている */
-const tryRemove = (film: string, id: number, typescriptFrom: string, original: Drawing, browser: string) => {
+const tryRemove = (film: string, id: number, original: Drawing, browser: string) => {
   const { design } = paths(film);
   const plan = readJson<Design>(design);
-  const before = sceneShas(film, root, typescriptFrom);
   /** 長さの下限は声を入れた秒でも照らすので、見積もりと声の長いほうを引く */
   const voiced = (scenesOf(film).find((s) => s.id === id)?.length ?? 0) / FPS;
   const estimated = plan.scenes.find((s) => s.scene_id === id)?.duration_sec ?? 0;
@@ -90,12 +91,11 @@ const tryRemove = (film: string, id: number, typescriptFrom: string, original: D
     const faults = checked.stdout.split("\n").filter((l) => l.startsWith("  ") && !l.trim().startsWith("知らせ"));
     return faults.map((l) => l.trim()).join("、") || checked.stderr.trim();
   }
-  const moved = [...sceneShas(film, root, typescriptFrom)].filter(([n, value]) => value === null || value !== before.get(n)).map(([n]) => n);
-  return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべが変わる` : drawnDifferently(film, original, browser);
+  return drawnDifferently(film, original, browser);
 };
 
 /** まとめて外すと、どの場面が決まりを壊すか言えないので、1つずつ外す */
-export const removeScenes = (film: string, ids: number[], typescriptFrom: string, browser: string) => {
+export const removeScenes = (film: string, ids: number[], browser: string) => {
   if (!ids.length) return;
   const original = draw(film, root, browser);
   const { src, design, decisions } = paths(film);
@@ -104,7 +104,7 @@ export const removeScenes = (film: string, ids: number[], typescriptFrom: string
   const least = readJson<Design>(design).meta.target_sec?.[0];
   for (const id of ids) {
     const kept = readFileSync(design, "utf8");
-    const why = tryRemove(film, id, typescriptFrom, original, browser);
+    const why = tryRemove(film, id, original, browser);
     const field = `fixes.${id}.remove`;
     if (why === null) decided.push({ field, value: "外した", why: "直しの注文で頼まれた" });
     else {

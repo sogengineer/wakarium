@@ -6,7 +6,6 @@ import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
 import { fileSha, readProgress } from "./gate.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
-import { sceneShas } from "./scene-sha.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */
 const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量・自然さ）", "必ず入れること・伝えたいこと・具体例・ほかの注文が、意味として言えているか", "事実の表が、材料のとおりか", "絵が声と合っているか（機械は、はみ出しと重なりだけを見る）"];
@@ -14,7 +13,7 @@ const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量�
 const REVISED_UNCHECKED = "声の大きさは1本全体でそろえ直し、MP4 も圧縮し直すので、指していない場面の音量と画質がわずかに違うことがある";
 
 /** from は、MP4 を作った中身がある所。直しは固めた写しを渡し、後の書き換えを結果に混ぜない */
-export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown, from = root) => {
+export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown, shas: Map<number, string>, from = root) => {
   const { src, mp4, poster } = paths(film);
   const { design } = paths(film, from);
   const plan = readJson<Design>(design);
@@ -33,7 +32,6 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
 
   const stills = join(root, "out", `${film}-scenes`);
   mkdirSync(stills, { recursive: true });
-  const shas = sceneShas(film, from);
   const scenes = scenesOf(film, from).map((timed) => {
     const scene = plan.scenes.find((s) => s.scene_id === timed.id) as Design["scenes"][number];
     const two = String(timed.id).padStart(2, "0");

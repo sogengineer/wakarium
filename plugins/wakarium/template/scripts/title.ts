@@ -19,8 +19,8 @@ export const takeTitle = async (film: string) => {
 if (isMain(import.meta.filename)) {
   const [film] = process.argv.slice(2);
   if (!film) stop("使い方: node scripts/title.ts <動画の名前>");
-  pass(film, "title");
   if (orderText() !== null) hold();
+  pass(film, "title");
   writeStatus(film, "drawing");
   typecheck(film);
   await takeTitle(film);
