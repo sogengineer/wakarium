@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test as every } from "node:test";
 import { pathToFileURL } from "node:url";
 import { engine, extra, fakeRenderer, node, run, sample, typescript, whole, work } from "./helpers.mjs";
@@ -455,6 +455,8 @@ const finish = async (project) => {
   extra.env = { ...extra.env, FAKE_SEC: String(timing.scenesOf(film).reduce((sum, scene) => sum + scene.length, 0) / 30) };
   await ok(project, "render.ts", film);
 };
+/** 音のファイル名には中身の指紋が入るので、一覧から引く */
+const wavOf = (at, id) => join(at.voice, json(at.manifest).lines.find((l) => l.line_id === id).file);
 const wavs = (project) =>
   readdirSync(paths(film, project).voice)
     .filter((f) => f.endsWith(".wav"))
@@ -515,8 +517,8 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
       声: [
         [6],
         (p) => {
-          const { manifest, voice: dir } = paths(film, p);
-          const wav = join(dir, "s06-1.wav");
+          const { manifest } = paths(film, p);
+          const wav = wavOf(paths(film, p), "s06-1");
           writeFileSync(wav, Buffer.concat([readFileSync(wav), Buffer.alloc(2)]));
           change(manifest, (m) => (m.lines.find((l) => l.line_id === "s06-1").sha = gate.shaOf(wav)));
         },
@@ -560,7 +562,7 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
     /** 声の一覧と合わない声は、絵を比べる前の手順で止まる。それでも番号を返す */
     const early = join(work, "stopped-early");
     cpSync(project, early, { recursive: true });
-    const wav = join(paths(film, early).voice, "s06-1.wav");
+    const wav = wavOf(paths(film, early), "s06-1");
     writeFileSync(wav, Buffer.concat([readFileSync(wav), Buffer.alloc(2)]));
     await within(envFor(early, url), async () => {
       const { out } = await script(early, "shots.ts", film, join(work, "frames"));
@@ -705,7 +707,7 @@ require("node:module").syncBuiltinESMExports();
     };
     await within(envFor(project, url), async () => {
       const removing = `job.ts|src/films/demo/decisions.json|"外した"`;
-      for (const spot of ["job.ts|public/voice/demo/s03-1.wav", "job.ts|src/films/demo/design.json", removing, `job.ts|src/films/demo/progress.json|"sha"`]) {
+      for (const spot of [`job.ts|public/voice/demo/${basename(wavOf(source, "s03-1"))}`, "job.ts|src/films/demo/design.json", removing, `job.ts|src/films/demo/progress.json|"sha"`]) {
         await dying(spot, "job.ts", "start", film);
         assert.ok(!existsSync(paths(film, project).progress) || !json(paths(film, project).progress).job?.sha, spot);
         if (existsSync(paths(film, project).design)) {
@@ -890,6 +892,91 @@ require("node:module").syncBuiltinESMExports();
     });
   }));
 
+test("直しの途中で声が失敗しても、できた声は残り、もう一度流すと指した場面の残りだけを作る", () => {
+  const spoken = [];
+  const failing = new Map();
+  return engine(
+    async (url) => {
+      const project = await newProject("half-voiced");
+      give((o) => (o.fixes = [5, 6].map((scene_id) => ({ scene_id, how: "reading", note: null }))));
+      await within(envFor(project, url), async () => {
+        await begin(project);
+        const at = paths(film, project);
+        const before = wavs(project);
+        change(at.design, (d) => {
+          for (const id of [5, 6]) sceneOf(d, id).lines[0].speech = `${sceneOf(d, id).lines[0].speech}${id}番です。`;
+        });
+        await ok(project, "check-design.ts", "--fill", at.design);
+        const [five, six] = [5, 6].map((id) => sceneOf(json(at.design), id).lines[0].speech);
+        failing.set(six, "refuse");
+        const cut = await voice(project, url);
+        assert.equal(cut.code, 1, cut.out);
+        assert.match(cut.out, /s06-1「/);
+        assert.match(cut.out, /次: 同じ命令をもう一度流す/);
+        const ids = json(at.design).scenes.flatMap((s) => s.lines.map((l) => l.line_id));
+        assert.deepEqual(
+          json(at.manifest).lines.map((l) => l.line_id),
+          ids.filter((id) => id !== "s06-1"),
+        );
+        const kept = wavOf(at, "s05-1");
+        for (const id of [5, 6]) decide(project, `fixes.${id}.reading`, "かなで書いた");
+        for (const what of ["viewer", "polish"]) await ok(project, "step.ts", film, "done", what, join(work, "said.txt"));
+        assert.match((await script(project, "step.ts", film)).out, /まだ声の無い文がある: s06-1/);
+
+        /** 残りを --only で外すと、作れる命令を言う */
+        const partial = await voice(project, url, "--only", "s05-1");
+        assert.match(partial.out, /作り直す物に入っていない: s06-1\n次: --only を付けずに流すと、残りだけ作る/);
+
+        failing.clear();
+        spoken.length = 0;
+        const rest = await voice(project, url);
+        assert.match(rest.out, /声の合計/, rest.out);
+        assert.deepEqual(spoken, [six]);
+        assert.equal(wavOf(at, "s05-1"), kept);
+
+        /** 音が壊れていれば、文が同じでも、指した場面の物だけを作り直す */
+        writeFileSync(kept, "壊れた音");
+        spoken.length = 0;
+        await voice(project, url);
+        assert.deepEqual(spoken, [five]);
+        for (const l of json(at.manifest).lines) assert.equal(gate.shaOf(join(at.voice, l.file)), l.sha, l.line_id);
+        const now = new Map(wavs(project));
+        for (const [file, value] of before) assert.equal(now.get(file), value, file);
+      });
+    },
+    {
+      fail: (text) => {
+        spoken.push(text);
+        return failing.get(text);
+      },
+    },
+  );
+});
+
+test("直しで声を作り直した後の片付けは、直しの中で作った古い音だけを消す", () =>
+  engine(async (url) => {
+    const project = await newProject("tidied");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const at = paths(film, project);
+      const before = wavs(project);
+      const own = join(at.voice, `${"0".repeat(64)}.wav`);
+      writeFileSync(own, "利用者が置いた音");
+      await reread(project, url);
+      const old = wavOf(at, "s05-1");
+      change(at.design, (d) => (sceneOf(d, 5).lines[0].speech = `${sceneOf(d, 5).lines[0].speech}です。`));
+      await ok(project, "check-design.ts", "--fill", at.design);
+      const told = await voice(project, url);
+      assert.match(told.out, /声の合計/, told.out);
+      assert.ok(!existsSync(old), old);
+      assert.equal(readFileSync(own, "utf8"), "利用者が置いた音");
+      const now = new Map(wavs(project));
+      for (const [file, value] of before) assert.equal(now.get(file), value, file);
+      assert.equal(now.size, before.length + 2);
+    });
+  }));
+
 test("外すと後の場面の絵だけが変わる場面は、書き出しを待たずに、外さずに残す", () =>
   engine(async (url) => {
     const project = await newProject("clocked");
@@ -1033,7 +1120,7 @@ test("結果を作る途中で元の声が変わっても、指していない�
       await begin(project);
       const other = join(work, "other.wav");
       writeFileSync(other, "別の声");
-      const wav = join(source.voice, "s02-1.wav");
+      const wav = wavOf(source, "s02-1");
       extra.env = { ...extra.env, FAKE_CUT: `${other}\n${wav}` };
       /** spoiled は字として読み書きするので、声は生のまま控えて戻す */
       const kept = readFileSync(wav);
@@ -1109,7 +1196,7 @@ test("直しの注文を渡している間は、元の作業フォルダのフ�
         await node(join(project, "scripts/shots.ts"), film, join(first, "not/made/yet")),
         await run("viewer-copy.ts", paths(film, second).design, source.design),
         await run("narration.ts", "take", paths(film, second).design, source.design),
-        await run("voice.ts", "sample", "--url", url, "--speaker", "7", "--out", join(source.voice, "s02-1.wav")),
+        await run("voice.ts", "sample", "--url", url, "--speaker", "7", "--out", wavOf(source, "s02-1")),
         await run("voice.ts", "try", "--url", url, "--design", paths(film, second).design, "--line", "s02-1", "--speaker", "7", `--out=${source.voice}`),
       ];
       for (const told of aimed) {

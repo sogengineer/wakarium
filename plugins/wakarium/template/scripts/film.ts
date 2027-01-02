@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
@@ -55,9 +56,15 @@ export const within = (dir: string, path: string) => {
 
 /** 書きかけで道具が止まると、始め直しが読めないので、別名で書いて改名する。点の名は filesIn が数えない */
 export const writeWhole = (path: string, data: string | Buffer) => {
-  const part = join(dirname(path), `.${basename(path)}.${process.pid}.part`);
-  writeFileSync(part, data);
-  renameSync(part, path);
+  /** 決まった名前や上書きで開くと、そこに置かれたリンクをたどって、別のファイルを壊す */
+  const part = join(dirname(path), `.${basename(path)}.${randomUUID()}.part`);
+  try {
+    writeFileSync(part, data, { flag: "wx" });
+    renameSync(part, path);
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
 };
 
 export const readJson = <T>(path: string): T => {

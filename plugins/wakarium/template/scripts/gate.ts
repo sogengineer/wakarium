@@ -133,12 +133,13 @@ const checkVoice = (film: string) => {
   if (!existsSync(manifest)) return `${manifest} が無い`;
   const plan = readJson<Design>(design);
   const made = new Map(readJson<Manifest>(manifest).lines.map((l) => [l.line_id, l]));
-  const wrong = plan.scenes
-    .flatMap((s) => s.lines)
-    .filter((l) => {
-      const m = made.get(l.line_id);
-      return !m || m.caption !== l.caption || m.speech !== l.speech || m.sha !== shaOf(join(voice, m.file));
-    });
+  const lines = plan.scenes.flatMap((s) => s.lines);
+  const none = lines.filter((l) => !made.has(l.line_id));
+  if (none.length) return `まだ声の無い文がある: ${none.map((l) => l.line_id).join(",")}\n次: voice.ts make を --only を付けずに流す（残りだけ作る）`;
+  const wrong = lines.filter((l) => {
+    const m = made.get(l.line_id) as Manifest["lines"][number];
+    return m.caption !== l.caption || m.speech !== l.speech || m.sha !== shaOf(join(voice, m.file));
+  });
   if (wrong.length) return `声が、いまの設計図の文と違う: ${wrong.map((l) => l.line_id).join(",")}`;
   const scenes = scenesOf(film);
   const long = scenes.filter((s) => outsideScene(s.length));

@@ -3,6 +3,7 @@
  * 道具ごとに失敗の伝え方が違うので、ここでは止めずに投げる。
  */
 import { beats } from "./beats.ts";
+import type { SpokenVoice } from "./design.ts";
 
 export const DEFAULT_URL = "http://127.0.0.1:10101";
 export const RATE = 44100;
@@ -21,7 +22,14 @@ export const wavSeconds = (buf: Buffer) => {
       rate = buf.readUInt32LE(at + 12);
       align = buf.readUInt16LE(at + 20);
     }
-    if (id === "data") return Math.min(size, buf.length - at - 8) / align / rate;
+    if (id === "data") {
+      /** ある分だけで数えると、途中で切れた音が、できた声として使い回される */
+      if (size > buf.length - at - 8) throw new Error("WAV が途中で切れている");
+      const sec = size / align / rate;
+      /** 標本化周波数や1標本の長さが0の音を通すと、秒数の無い声ができた行として使い回される */
+      if (!(Number.isFinite(sec) && sec > 0)) break;
+      return sec;
+    }
     at += 8 + size + (size % 2);
   }
   throw new Error("WAV の長さを読めない");
@@ -33,19 +41,24 @@ const PACE_TEXTS = [SAMPLE_TEXT, "人が書いた本文は変えずに、目印�
 
 export const engineAt = (url = process.env.TTS_URL ?? DEFAULT_URL) => {
   const ask = async (path: string, params: Record<string, string> = {}, init: RequestInit = {}) => {
-    const res = await fetch(`${url}${path}?${new URLSearchParams(params)}`, init).catch((e: Error & { cause?: Error }) => {
-      throw new EngineDown(`声のエンジンにつながらない（${url}）: ${e.cause?.message ?? e.message}`);
-    });
+    /** 本文もここで受け取らないと、途中で切れたときにエンジンの停止と分からない */
+    const res = await fetch(`${url}${path}?${new URLSearchParams(params)}`, init)
+      .then(async (r) => new Response(await r.arrayBuffer(), r))
+      .catch((e: Error & { cause?: Error }) => {
+        throw new EngineDown(`声のエンジンにつながらない（${url}）: ${e.cause?.message ?? e.message}`);
+      });
     if (!res.ok) throw new Error(`${path} ${res.status}: ${(await res.text()).slice(0, 300)}`);
     return res;
   };
   const post = (path: string, params: Record<string, string>, body?: object) => ask(path, params, { method: "POST", headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
 
   /** 番号は、エンジンや版が違えば別の声を指す */
-  const name = async () => {
-    const { brand_name, name: own }: { brand_name?: string; name: string } = await (await ask("/engine_manifest")).json();
-    return `${brand_name ?? own} ${await (await ask("/version")).json()}`;
+  const identity = async (): Promise<Pick<SpokenVoice, "engine" | "engine_uuid">> => {
+    const { brand_name, name: own, uuid }: { brand_name?: string; name: string; uuid?: string } = await (await ask("/engine_manifest")).json();
+    const engine = `${brand_name ?? own} ${await (await ask("/version")).json()}`;
+    return uuid ? { engine, engine_uuid: uuid } : { engine };
   };
+  const name = async () => (await identity()).engine;
   const voices = async (): Promise<ListedVoice[]> => {
     const speakers: { name: string; speaker_uuid?: string; styles: { id: number; name: string }[] }[] = await (await ask("/speakers")).json();
     return speakers.flatMap((s) => s.styles.map((style) => ({ speaker: String(style.id), name: `${s.name}（${style.name}）`, uuid: s.speaker_uuid ?? null })));
@@ -80,5 +93,5 @@ export const engineAt = (url = process.env.TTS_URL ?? DEFAULT_URL) => {
     }
     return Number((said / sec).toFixed(2));
   };
-  return { url, name, voices, licenses, say, pace };
+  return { url, identity, name, voices, licenses, say, pace };
 };

@@ -7,8 +7,8 @@ import type { Picture, Script, Voice } from "../src/parts/timeline.ts";
 
 type Scene = Script["scenes"][number];
 export type Line = Scene["lines"][number] & { speech: string };
-/** 声を作るときの指定 */
-export type SpokenVoice = { speaker: string; speed: number; engine: string };
+/** 声を作る指定。engine_uuid を必須にすると、前の版の記録・識別子の無いエンジン・注文の声が合わない */
+export type SpokenVoice = { speaker: string; speed: number; engine: string; engine_uuid?: string };
 /** chars_per_sec は、前の版の数え方 */
 export type MetaVoice = SpokenVoice & { beats_per_sec?: number; chars_per_sec?: number };
 export type Audience = { who: string; knows: string[]; after: string };
