@@ -10,8 +10,12 @@ import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts"
 /** 道具が確かめられないことは、毎回そのまま伝える */
 const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量・自然さ）", "必ず入れること・伝えたいこと・具体例・ほかの注文が、意味として言えているか", "事実の表が、材料のとおりか", "絵が声と合っているか（機械は、はみ出しと重なりだけを見る）"];
 
-export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown) => {
-  const { src, design, mp4, poster } = paths(film);
+const REVISED_UNCHECKED = "声の大きさは1本全体でそろえ直し、MP4 も圧縮し直すので、指していない場面の音量と画質がわずかに違うことがある";
+
+/** from は、MP4 を作った中身がある所。直しは固めた写しを渡し、後の書き換えを結果に混ぜない */
+export const madeResult = (film: string, order: Order, seconds: number, run: (cmd: string, args: string[]) => unknown, shas: Map<number, string>, from = root) => {
+  const { src, mp4, poster } = paths(film);
+  const { design } = paths(film, from);
   const plan = readJson<Design>(design);
   const local = (path: string) => relative(root, path);
   const list = <T>(name: string): T[] => (existsSync(join(src, name)) ? readJson<T[]>(join(src, name)) : []);
@@ -28,7 +32,7 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
 
   const stills = join(root, "out", `${film}-scenes`);
   mkdirSync(stills, { recursive: true });
-  const scenes = scenesOf(film).map((timed) => {
+  const scenes = scenesOf(film, from).map((timed) => {
     const scene = plan.scenes.find((s) => s.scene_id === timed.id) as Design["scenes"][number];
     const two = String(timed.id).padStart(2, "0");
     const still = join(stills, `s${two}.jpg`);
@@ -41,8 +45,11 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
       caption: scene.lines.map((l) => l.caption).join(""),
       headline: scene.on_screen_text.headline,
       still: local(still),
+      content_sha: shas.get(timed.id) ?? null,
     };
   });
+  const revised = order.revise;
+  const unread = scenes.filter((s) => s.content_sha === null).map((s) => s.scene_id);
 
   return {
     outcome: "made",
@@ -53,7 +60,9 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     decisions,
     differences: list("differences.json"),
     scenes,
-    unchecked: [...ALWAYS_UNCHECKED, ...list<string>("unchecked.json")],
+    /** 指していない場面が変われば checkKept が先に止める。ここで元を読み直すと、その照らしと食い違う */
+    ...(revised ? { changed_scenes: [] } : {}),
+    unchecked: [...ALWAYS_UNCHECKED, ...(revised ? [REVISED_UNCHECKED] : []), ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
     error: null,
   };
 };

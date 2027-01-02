@@ -94,7 +94,7 @@
 | `fact_ids` | 事実の表の番号か `例`。つなぎだけの場面は空 |
 | `conclusion` | `answer` があり、`scene_id` が `about` か、`overview` の最初の場面を指す |
 | `audit` | `terms` は6つまでで、最後の2場面に無い。`questions` のどれにも、答える場面がある |
-| 注文（`WAKARIUM_ORDER` があるとき） | `meta.title` は注文の題と同じで、題が注文されていれば `title_options` は要らない。`meta.audience` の `who`・`knows` は注文の言葉を含む。必ず入れることは、どれも `audit.include` の題でない場面か `differences.json` にある。触れないことの言葉が、題・見出し・補足・部品・字幕・読み・道しるべ・出どころに無い（英字の大小と全角半角は区別しない）。`--fill` は、同じフォルダの `voice.json` の声を `meta.voice` に写す。場面の秒が7.5を超えたら知らせる |
+| 注文（`WAKARIUM_ORDER` があるとき） | `meta.title` は注文の題と同じで、題が注文されていれば `title_options` は要らない。`meta.audience` の `who`・`knows` は注文の言葉を含む。必ず入れることは、どれも `audit.include` の題でない場面か `differences.json` にある。触れないことの言葉が、題・見出し・補足・部品・字幕・読み・道しるべ・出どころに無い（英字の大小と全角半角は区別しない）。`--fill` は、同じフォルダの `voice.json` の声を `meta.voice` に写す。場面の秒が7.5を超えたら知らせる。直しの注文では、`scene_id` の番号は、元の並びから `remove` の場面だけを除いた物なら飛んでよい（足す・並べ替える・頼まれずに外すのは外れ）。題の案は求めない。声・速さ・見る人は元の動画と同じ |
 
 `duration_sec`・`total_duration_sec`・`narration` は、`check-design.ts --fill` が計算して書き込む。
 

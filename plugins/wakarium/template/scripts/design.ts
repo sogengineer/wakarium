@@ -105,13 +105,16 @@ export type Progress = {
   /** name と license は、注文で認めたときに、エンジンの一覧から取った物 */
   voice?: Said & { chosen: string | null; name?: string; license?: string | null };
   /** 注文の作業を始めた記録（job.ts start） */
-  job?: { order?: string | null; at: string; sha: string };
+  /** sha は、始めの手順が終わった印。直しは、写す前に pointed と、作り直さない声の番号 locked を残す */
+  job?: { order?: string | null; at?: string; sha?: string; pointed?: number[]; locked?: string[] };
   viewer?: Noted;
   polish?: Noted;
   readings?: Noted;
   shots?: { of: string; problems: string[]; order?: string };
+  /** 直しの書き出しで、絵が元と違った指していない場面と、絵も声も元と同じ指した場面。of の中身のままなら、書き出し直さずに止める */
+  pictures?: { of: string; changed: number[]; still: number[]; order?: string };
   frames?: Noted & { left: string[] };
 };
 
-/** out/<動画の名前>.json */
-export type Made = { inputs: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null; notes?: string | null };
+/** out/<動画の名前>.json。one_page は、注文の動画を1ページで順に描いた印 */
+export type Made = { inputs: string; parts?: string; mp4: string | null; title: string; voice: SpokenVoice | null; at: string; order?: string | null; notes?: string | null; one_page?: boolean };

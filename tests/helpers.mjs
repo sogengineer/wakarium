@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { plugin } from "./plugin.mjs";
@@ -135,9 +136,22 @@ export const fakeRenderer = (project) => {
   /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
   if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
-  tool(join(lib, ".bin/remotion"), "process.getBuiltinModule('fs').writeFileSync(process.argv[5], 'raw');");
+  /** --sequence と .wav の書き出しは、部品を実際に動かす。ほかは MP4 の代わりの中身を置くだけ */
+  tool(
+    join(lib, ".bin/remotion"),
+    `const args = process.argv.slice(2);
+const fs = process.getBuiltinModule("fs");
+if (process.env.FAKE_ARGS) fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(args) + "\\n");
+const out = args[3];
+if (args.includes("--sequence") || out.endsWith(".wav"))
+  import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "fake-render.mjs")).href)})
+    .then((m) => m.draw(args, ${JSON.stringify(typescript)}))
+    .catch((e) => { console.error("Error: " + e.message); process.exit(1); });
+else fs.writeFileSync(out, "raw");`,
+  );
   const bin = join(project, "fake-bin");
   mkdirSync(bin, { recursive: true });
+  /** FAKE_CUT は、結果の画像を切り出す間に起こる書き換え（写す元と先） */
   /** FAKE_BYTES は音量を直した後の MP4 の大きさ、FAKE_SMALL は詰め直した後の大きさ。FAKE_LOG に、渡された引数を残す */
   tool(
     join(bin, "ffmpeg"),
@@ -145,6 +159,7 @@ export const fakeRenderer = (project) => {
 const args = process.argv.slice(2);
 if (args[0] === "-version") { console.log("ffmpeg version 8.0"); process.exit(0); }
 if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, args.join(" ") + "\\n");
+if (process.env.FAKE_CUT && args.at(-1).includes("-scenes")) fs.copyFileSync(...process.env.FAKE_CUT.split("\\n"));
 const small = args.at(-1).endsWith("small.mp4");
 const size = Number((small ? process.env.FAKE_SMALL : process.env.FAKE_BYTES) ?? 0);
 if (args.at(-1) === "-") console.error('{"input_i":"-inf"}'); else fs.writeFileSync(args.at(-1), size ? "x".repeat(size) : "made");`,

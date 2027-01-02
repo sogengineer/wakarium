@@ -3,11 +3,12 @@
  * 頼む側は、エージェントを起こす前に node order.ts check <order.json> を流せる。
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { secondsOf } from "./beats.ts";
-import { type Draft, mentions } from "./design.ts";
+import { type Design, type Draft, mentions, type Made as Written } from "./design.ts";
 import { type EngineDown, engineAt, type ListedVoice } from "./engine.ts";
-import { isMain, root, stop } from "./film.ts";
+import { isMain, paths, root, stop, within } from "./film.ts";
+import { fileSha, shaOf } from "./gate.ts";
 import { ROLES, TITLE } from "./rules.ts";
 import { titleFaults } from "./speakable.ts";
 
@@ -15,8 +16,8 @@ import { titleFaults } from "./speakable.ts";
 export type Order = {
   version: 1;
   order_id: string;
-  kind: "new";
-  material_dir: string;
+  kind: "new" | "revise";
+  material_dir: string | null;
   audience: { who: string | null; knows: string[] | null };
   message: string | null;
   include: { id: string; text: string }[] | null;
@@ -27,7 +28,14 @@ export type Order = {
   example: string | null;
   note: string | null;
   max_bytes: number;
+  /** 直しの注文だけが持つ。場面の番号と見る人は、途中で変わっていないかを照らす元の値 */
+  revise?: ReviseOrder["base"] & { fixes: Fix[]; scene_ids: number[]; audience: Design["meta"]["audience"]; target_sec: Design["meta"]["target_sec"]; used_title: string };
 };
+export const HOWS = ["wording", "reading", "timing", "picture", "long", "remove"] as const;
+export type Fix = { scene_id: number; how: (typeof HOWS)[number]; note: string | null };
+/** 頼む側が書く形。新しい注文と欄が違うので型を分け、道具には Order に直して渡す */
+export type ReviseOrder = { version: 1; order_id: string; kind: "revise"; base: { project_dir: string; order_id: string; design_sha: string }; fixes: Fix[]; max_bytes: number };
+export const isRevision = (given: unknown): given is ReviseOrder => (given as { kind?: unknown } | null)?.kind === "revise";
 export type Decision = { field: string; value: string; why: string };
 export type Difference = { field: string; ref: string | number | null; asked: string; did: string; why: string };
 export type Fault = { field: string; message: string };
@@ -38,6 +46,7 @@ export const LIMITS = { who: 40, knows: 10, message: 60, include: 3, avoid: 10, 
 export const MATERIAL = ["pr.json", "body.md", "diff.patch"];
 const FIELDS = ["version", "order_id", "kind", "material_dir", "audience", "message", "include", "avoid", "title", "voice", "speed", "example", "note", "max_bytes"];
 const NEVER_NULL = ["version", "order_id", "kind", "material_dir", "audience", "max_bytes"];
+const REVISE_FIELDS = ["version", "order_id", "kind", "base", "fixes", "max_bytes"];
 
 const len = (s: string) => [...s].length;
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
@@ -83,12 +92,59 @@ export const faults = (given: unknown): Fault[] => {
   };
   const filled = (field: string) => given[field] !== undefined && given[field] !== null;
 
+  const versioned = () => {
+    if (given.version !== 1) say("version", "version が 1 でない");
+  };
+  const numbered = () => {
+    if (!Number.isInteger(given.max_bytes) || (given.max_bytes as number) <= 0) say("max_bytes", "max_bytes が、0より大きい整数でない");
+    if (filled("order_id")) text("order_id", given.order_id);
+  };
+  const fixList = (fixes: unknown) => {
+    if (!Array.isArray(fixes) || fixes.length === 0) return say("fixes", "fixes が、1つ以上の並びでない");
+    const seen = new Map<unknown, unknown[]>();
+    for (const fix of fixes) {
+      if (!isRecord(fix)) {
+        say("fixes", "fixes の中身がオブジェクトでない");
+        continue;
+      }
+      only("fixes.", fix, ["scene_id", "how", "note"]);
+      const { scene_id, how, note } = fix;
+      if (!Number.isInteger(scene_id) || (scene_id as number) <= 0) say("fixes.scene_id", "fixes.scene_id が、0より大きい整数でない");
+      if (!(HOWS as readonly unknown[]).includes(how)) say("fixes.how", `fixes.how が ${HOWS.join("・")} のどれでもない`);
+      if (note !== null && note !== undefined) text("fixes.note", note, LIMITS.note);
+      const hows = seen.get(scene_id) ?? [];
+      if (hows.includes(how)) say("fixes", `場面${scene_id} の同じ直し（${how}）が重なる`);
+      else if (hows.length && (how === "remove" || hows.includes("remove"))) say("fixes", `場面${scene_id} を外す（remove）直しは、同じ場面のほかの直しと並べられない`);
+      seen.set(scene_id, [...hows, how]);
+    }
+  };
+  /** base も fixes も無ければ、新しい注文の kind を書き違えた物として照らす */
+  if (given.kind === "revise" && (given.base !== undefined || given.fixes !== undefined)) {
+    for (const k of REVISE_FIELDS) {
+      if (given[k] === undefined) say(k, `${k} が無い`);
+      if (given[k] === null) say(k, `${k} は null にできない`);
+    }
+    for (const k of Object.keys(given)) if (!REVISE_FIELDS.includes(k)) say(k, FIELDS.includes(k) ? `直しの注文では ${k} を受けない。変えるなら、新しい注文にする` : `知らない欄 ${k}`);
+    versioned();
+    numbered();
+    const { base, fixes } = given;
+    if (filled("base")) {
+      if (!isRecord(base)) say("base", "base がオブジェクトでない");
+      else {
+        only("base.", base, ["project_dir", "order_id", "design_sha"]);
+        if (base.project_dir !== undefined && !(isText(base.project_dir) && isAbsolute(base.project_dir))) say("base.project_dir", "base.project_dir が、/ から始まる場所でない");
+        for (const f of ["order_id", "design_sha"]) if (base[f] !== undefined) text(`base.${f}`, base[f]);
+      }
+    }
+    if (filled("fixes")) fixList(fixes);
+    return out;
+  }
+
   only("", given, FIELDS);
   for (const f of NEVER_NULL) if (given[f] === null) say(f, `${f} は null にできない`);
-  if (given.version !== 1) say("version", "version が 1 でない");
-  if (given.kind !== "new") say("kind", 'kind が "new" でない');
-  if (!Number.isInteger(given.max_bytes) || (given.max_bytes as number) <= 0) say("max_bytes", "max_bytes が、0より大きい整数でない");
-  if (filled("order_id")) text("order_id", given.order_id);
+  versioned();
+  if (given.kind !== "new") say("kind", `kind が "new" でない${given.kind === "revise" ? "。直しの注文には base と fixes が要る" : ""}`);
+  numbered();
   if (filled("material_dir") && !(isText(given.material_dir) && isAbsolute(given.material_dir))) say("material_dir", "material_dir が、/ から始まる場所でない");
   const { audience, include, voice, title, speed } = given;
   if (filled("audience")) {
@@ -136,9 +192,9 @@ export const faults = (given: unknown): Fault[] => {
   return out;
 };
 
-export const materialFaults = ({ material_dir }: Order): Fault[] => {
+export const materialFaults = ({ material_dir }: Pick<Order, "material_dir">): Fault[] => {
   const wrong = (message: string) => [{ field: "material_dir", message }];
-  if (!existsSync(material_dir) || !statSync(material_dir).isDirectory()) return wrong(`材料のフォルダが無い: ${material_dir}`);
+  if (!material_dir || !existsSync(material_dir) || !statSync(material_dir).isDirectory()) return wrong(`材料のフォルダが無い: ${material_dir}`);
   const missing = MATERIAL.filter((f) => !existsSync(join(material_dir, f)));
   return missing.length ? wrong(`材料が無い: ${missing.join("、")}`) : [];
 };
@@ -172,6 +228,12 @@ export const orderChanged = () => {
   return text !== null && (!path || !existsSync(path) || readFileSync(path, "utf8") !== text);
 };
 
+/** 直しの元の場所。注文の形が違っても、書かれていて在れば返す */
+export const baseDir = () => {
+  const dir = (parseOrder(orderText() ?? "").given as { base?: { project_dir?: unknown } } | null)?.base?.project_dir;
+  return typeof dir === "string" && existsSync(dir) ? dir : null;
+};
+
 export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => {
   try {
     const given: unknown = JSON.parse(text);
@@ -181,12 +243,72 @@ export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => 
   }
 };
 
+type Made = { outcome?: string; order_id?: string; design_sha?: string; video?: { path: string; sha256: string } | null; used?: { title: string; voice: { speaker: string; name: string }; speed: number } };
+export type Base = { film: string; design: Design; used: NonNullable<Made["used"]>; avoid: string[] };
+
+/** 直す元が、注文の指した動画のままかを見る。元の作業フォルダは読むだけ */
+export const baseOf = ({ base, fixes }: ReviseOrder): { wrong: Fault[]; found: null } | { wrong: []; found: Base } => {
+  const dir = base.project_dir;
+  const no = (field: string, message: string) => ({ wrong: [{ field, message }], found: null });
+  try {
+    const result = join(dir, "result.json");
+    if (!existsSync(result)) return no("base.project_dir", `元の作業フォルダに result.json が無い: ${dir}`);
+    const done: Made = JSON.parse(readFileSync(result, "utf8"));
+    if (done.outcome !== "made" || !done.video || !done.used) return no("base.project_dir", "元の動画は、できていない（result.json が made でない）");
+    if (done.order_id !== base.order_id) return no("base.order_id", `元の動画の注文の番号は ${done.order_id} で、base.order_id の ${base.order_id} と違う`);
+    if (done.design_sha !== base.design_sha) return no("base.design_sha", "元の result.json の design_sha が、base.design_sha と違う");
+    const film = /^out\/([\w-]+)\.mp4$/.exec(done.video.path)?.[1];
+    if (!film) return no("base.project_dir", `元の動画の場所が out/<名前>.mp4 でない: ${done.video.path}`);
+    const { mp4, design, src, made } = paths(film, dir);
+    if (!existsSync(mp4) || fileSha(mp4) !== done.video.sha256) return no("base.project_dir", "元の MP4 が無いか、result.json に書いた物と違う");
+    /** 別の書き出しの絵と記録が残ったフォルダは、指した動画と違う絵を元にする */
+    const record: Partial<Written> = existsSync(made) ? JSON.parse(readFileSync(made, "utf8")) : {};
+    if (record.mp4 !== shaOf(mp4)) return no("base.project_dir", `元の書き出しの記録（out/${film}.json）が、result.json の MP4 の物でない`);
+    /** 複数のページで描いた動画は、描き直すと絵が変わりうるので、比べられない */
+    if (!record.one_page) return no("base.project_dir", "元の動画は、直しに使える描き方になる前の道具で書き出した。新しい注文にする");
+    if (!existsSync(design) || fileSha(design) !== done.design_sha) return no("base.design_sha", "元の設計図が無いか、result.json に書いた物と違う");
+    const plan: Design = JSON.parse(readFileSync(design, "utf8"));
+    const absent = [...new Set(fixes.map((f) => f.scene_id))].filter((id) => !plan.scenes.some((s) => s.scene_id === id));
+    if (absent.length) return no("fixes", `場面${absent.join("・")} が、元の動画に無い`);
+    const banned = join(src, "banned.txt");
+    return { wrong: [], found: { film, design: plan, used: done.used, avoid: existsSync(banned) ? readFileSync(banned, "utf8").split("\n").filter(Boolean) : [] } };
+  } catch (e) {
+    return no("base.project_dir", `元の作業フォルダを読めない: ${(e as Error).message}`);
+  }
+};
+
+/** 直しの注文を、今の道具がそのまま読める形にする。変えない物は、元の動画の値を注文された物にする */
+const revised = ({ version, order_id, kind, base, fixes, max_bytes }: ReviseOrder, { design, used, avoid }: Base): Order => {
+  const title = design.scenes.find((s) => s.role === ROLES[0].role)?.scene_id;
+  const { audience } = design.meta;
+  return {
+    version,
+    order_id,
+    kind,
+    material_dir: null,
+    audience: { who: audience?.who ?? null, knows: audience?.knows ?? null },
+    message: null,
+    include: (design.audit.include ?? []).map(({ id }) => ({ id, text: id })),
+    avoid,
+    title: fixes.some((f) => f.scene_id === title && f.how === "wording") ? null : used.title,
+    voice: { speaker: used.voice.speaker, name: used.voice.name },
+    speed: used.speed,
+    example: null,
+    note: null,
+    max_bytes,
+    revise: { ...base, fixes, scene_ids: design.scenes.map((s) => s.scene_id), audience, target_sec: design.meta.target_sec, used_title: used.title },
+  };
+};
+
 export const readOrder = (): Order | null => {
   const text = orderText();
   if (text === null) return null;
   const { given, wrong } = parseOrder(text);
   if (wrong.length) stop(`注文の形が違う: ${wrong.map((w) => w.message).join("、")}`, 2, "order_invalid");
-  return given as Order;
+  if (!isRevision(given)) return given as Order;
+  const { wrong: off, found } = baseOf(given);
+  if (!found) stop(`直す元の動画が違う: ${off.map((w) => w.message).join("、")}`, 2, "order_invalid");
+  return revised(given, found);
 };
 
 /** 設計図が注文に沿うか。意味までは分からないので、言葉の有る無しと、対応する場面の有る無しを見る */
@@ -219,11 +341,24 @@ export const against = ({ meta, scenes, images = [], audit }: Draft, order: Orde
   ];
   const found = new Set<string>();
   for (const [at, text] of shown) for (const w of avoided(text ?? "", order.avoid ?? [])) found.add(`${at}に、触れないことの「${w}」がある`);
-  return [...out, ...found];
+  return [...out, ...(order.revise ? changedFromBase(meta, order) : []), ...found];
+};
+
+const changedFromBase = ({ voice, audience }: Draft["meta"], order: Order) => {
+  const out: string[] = [];
+  const said = (a: Draft["meta"]["audience"]) => JSON.stringify([a?.who, a?.knows, a?.after]);
+  if (voice?.speaker !== order.voice?.speaker || voice?.speed !== order.speed) out.push("meta.voice の声か速さが、元の動画と違う。直しでは変えないので、新しい注文にする");
+  if (said(audience) !== said(order.revise?.audience)) out.push("meta.audience の見る人が、元の動画と違う。直しでは変えないので、新しい注文にする");
+  return out;
 };
 
 /** おまかせの欄のうち、エージェントが決めて理由を書く物。声と速さは、道具が決めるので入れない */
 export const delegated = (order: Order, design: Draft) => {
+  if (order.revise) {
+    const { fixes, target_sec, used_title } = order.revise;
+    const lowered = JSON.stringify(design.meta.target_sec) !== JSON.stringify(target_sec);
+    return [...fixes.map((f) => `fixes.${f.scene_id}.${f.how}`), ...(order.title === null && design.meta.title !== used_title ? ["title"] : []), ...(lowered ? ["length"] : [])];
+  }
   const open: [string, unknown][] = [
     ["audience.who", order.audience.who],
     ["audience.knows", order.audience.knows],
@@ -260,7 +395,10 @@ export const check = async (path: string) => {
   const { given, wrong } = existsSync(path) && statSync(path).isFile() ? parseOrder(readFileSync(path, "utf8")) : { given: null, wrong: [{ field: "", message: `注文のファイルが無い: ${path}` }] };
   errors.push(...wrong.map((w) => ({ kind: "order_invalid", ...w })));
   const orderId = isRecord(given) && isText(given.order_id) ? given.order_id : null;
-  if (!wrong.length) {
+  if (!wrong.length && isRevision(given)) {
+    errors.push(...baseOf(given).wrong.map((w) => ({ kind: "order_invalid", ...w })));
+    voice.reason = title.reason = "直しの注文は元の動画の声を使うので、エンジンを見ていない";
+  } else if (!wrong.length) {
     const order = given as Order;
     errors.push(...materialFaults(order).map((w) => ({ kind: "order_invalid", ...w })));
     if (order.title === null) title.reason = "題はおまかせ";
@@ -282,6 +420,22 @@ export const check = async (path: string) => {
   }
   return { ok: errors.length === 0, order_id: orderId, errors, voice, title, limits: LIMITS };
 };
+
+/** 直しでは、どの道具にも元の中を指させない。道具ごとに確かめると、足し忘れた出し先から元が書き換わる */
+const refuseBaseArguments = () => {
+  const given = process.env.WAKARIUM_ORDER;
+  const dir = given && existsSync(given) ? baseDir() : null;
+  if (dir === null) return;
+  for (const arg of process.argv.slice(2)) {
+    let there = resolve(arg.replace(/^--[\w-]+=/, ""));
+    while (!existsSync(there)) there = dirname(there);
+    if (!within(dir, there)) continue;
+    const message = `${arg} は、直しの元の作業フォルダの中にある。直しの元の作業フォルダには書かないので、道具の引数に指せない。この作業フォルダか、別の場所を指す`;
+    console.log(JSON.stringify({ ok: false, error: { kind: "order_invalid", field: "base.project_dir", message } }));
+    process.exit(1);
+  }
+};
+refuseBaseArguments();
 
 if (isMain(import.meta.filename)) {
   const [act, path] = process.argv.slice(2);

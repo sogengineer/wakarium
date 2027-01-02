@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
@@ -26,25 +27,44 @@ export const isMain = (file: string) => {
   return Boolean(started) && existsSync(started) && realpathSync(started) === realpathSync(file);
 };
 
-export const paths = (film: string) => {
-  const src = join(root, "src/films", film);
-  const voice = join(root, "public/voice", film);
+export const paths = (film: string, base = root) => {
+  const src = join(base, "src/films", film);
+  const voice = join(base, "public/voice", film);
   return {
     src,
     voice,
-    images: join(root, "public/images", film),
+    images: join(base, "public/images", film),
     design: join(src, "design.json"),
     figures: join(src, "figures.tsx"),
-    entry: join(root, ".film", `${film}.tsx`),
-    tsconfig: join(root, ".film", `${film}.json`),
+    entry: join(base, ".film", `${film}.tsx`),
+    tsconfig: join(base, ".film", `${film}.json`),
     progress: join(src, "progress.json"),
     decisions: join(src, "decisions.json"),
     manifest: join(voice, "manifest.json"),
-    still: join(root, "out", `${film}-title.png`),
-    mp4: join(root, "out", `${film}.mp4`),
-    poster: join(root, "out", `${film}.jpg`),
-    made: join(root, "out", `${film}.json`),
+    still: join(base, "out", `${film}-title.png`),
+    mp4: join(base, "out", `${film}.mp4`),
+    poster: join(base, "out", `${film}.jpg`),
+    made: join(base, "out", `${film}.json`),
   };
+};
+
+/** リンクをたどった実体で、path が dir と同じか中にあるかを見る */
+export const within = (dir: string, path: string) => {
+  const to = relative(realpathSync(dir), realpathSync(path));
+  return !to.startsWith("..") && !isAbsolute(to);
+};
+
+/** 書きかけで道具が止まると、始め直しが読めないので、別名で書いて改名する。点の名は filesIn が数えない */
+export const writeWhole = (path: string, data: string | Buffer) => {
+  /** 決まった名前や上書きで開くと、そこに置かれたリンクをたどって、別のファイルを壊す */
+  const part = join(dirname(path), `.${basename(path)}.${randomUUID()}.part`);
+  try {
+    writeFileSync(part, data, { flag: "wx" });
+    renameSync(part, path);
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
 };
 
 export const readJson = <T>(path: string): T => {
@@ -61,11 +81,17 @@ export const filesIn = (dir: string) =>
         .sort()
     : [];
 
-export const scenesOf = (film: string) => timeline(readJson<Design>(paths(film).design), readJson<Manifest>(paths(film).manifest), FPS);
+/** 場面どうしで共有するファイル。src/films の外の全部を、base からの相対で並べる */
+export const sharedIn = (base: string) =>
+  filesIn(join(base, "src"))
+    .filter((f) => relative(join(base, "src"), f).split(sep)[0] !== "films")
+    .map((f) => relative(base, f));
+
+export const scenesOf = (film: string, base = root) => timeline(readJson<Design>(paths(film, base).design), readJson<Manifest>(paths(film, base).manifest), FPS);
 
 /** 入口は動画の名だけから作る。人が書くと、写した元の声や設計図を指したままになる */
-export const writeEntry = (film: string) => {
-  const { entry, tsconfig } = paths(film);
+export const writeEntry = (film: string, base = root) => {
+  const { entry, tsconfig } = paths(film, base);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(
     entry,

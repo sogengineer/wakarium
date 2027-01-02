@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
-import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry } from "./film.ts";
-import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, orderText, readOrder } from "./order.ts";
+import { filesIn, paths, readJson, root, scenesOf, sharedIn, stop, writeEntry, writeWhole } from "./film.ts";
+import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, type Fix, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
+import { frozen } from "./pictures.ts";
+import { compared } from "./scene-sha.ts";
+import { findBrowser } from "./stage.ts";
 
 export const sha = (...parts: (string | Buffer)[]) => {
   const h = createHash("sha256");
@@ -32,24 +35,37 @@ export const readProgress = (film: string): Progress => (existsSync(paths(film).
 /** 注文で作る間の記録には、注文の印を付ける。注文が変われば、台本から後の記録が全部古くなる */
 export const record = <K extends keyof Progress>(film: string, key: K, value: Progress[K]) => {
   const stamp = orderText() === null ? {} : { order: orderSha() };
-  writeFileSync(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
+  writeWhole(paths(film).progress, `${JSON.stringify({ ...readProgress(film), [key]: { ...value, ...stamp } }, null, 2)}\n`);
 };
 
-const FILMS = join(root, "src/films");
+const filmsIn = (base: string) => join(base, "src/films");
 const inside = (dir: string, path: string) => !relative(dir, path).startsWith("..");
 /** この動画の絵を作るコード。ほかの動画のフォルダは除く */
-const codeOf = (film: string) => filesIn(join(root, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film).src, f) || !inside(FILMS, f)));
+const codeOf = (film: string, base = root) => filesIn(join(base, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film, base).src, f) || !inside(filmsIn(base), f)));
 /** コードが相対の場所で読み込む物を、[読む側, 読まれる側] で並べる */
-const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
+const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
+/** コメントは先に除く。中の例まで読み込みに数えるのと、間に挟んだコメントで見落とすのを防ぐ */
+const uncommented = (text: string) => text.replace(TEXT_OR_COMMENT, (_, quoted, template) => quoted ?? template ?? " ");
+export const importsIn = (files: string[]) => files.flatMap((f) => [...uncommented(readFileSync(f, "utf8")).matchAll(/(?:from|import|require)\s*\(?\s*["'`](\.[^"'`\n]*)["'`]/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
 
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
-export const inputsOf = (film: string) => {
-  const { design, voice, images } = paths(film);
-  const code = codeOf(film);
+export const inputsOf = (film: string, base = root) => {
+  const { design, voice, images } = paths(film, base);
+  const code = codeOf(film, base);
   /** 絵が位置や文を JSON から読むことがある。フォルダの JSON を全部数えると、記録や原稿を書くだけで古くなる */
   const read = importsIn(code).flatMap(([, to]) => (existsSync(to) && statSync(to).isFile() ? [to] : []));
   const used = new Set([...filesIn(images), ...code, ...read, design, ...filesIn(voice)].sort());
-  return sha(...[...used].flatMap((f) => [relative(root, f), readFileSync(f)]));
+  return sha(...[...used].flatMap((f) => [relative(base, f), readFileSync(f)]));
+};
+
+/** 描く部品の版と描画の設定。inputsOf に足すと、版を記録していない前の動画が全部古くなるので分ける */
+export const partsOf = (base: string) => sha(...["package.json", "pnpm-lock.yaml", "remotion.config.ts", "tsconfig.json"].flatMap((f) => (existsSync(join(base, f)) ? [f, readFileSync(join(base, f))] : [])));
+/** 版の控えが無い動画は、前の道具で書き出した物なので照らせない */
+export const sameAsMade = (film: string, dir: string) => {
+  const { made } = paths(film, dir);
+  if (!existsSync(made)) return false;
+  const said = readJson<Made>(made);
+  return said.inputs === inputsOf(film, dir) && (said.parts ?? partsOf(dir)) === partsOf(dir);
 };
 
 /** 書き出した後に result.json へ写す物。絵は変わらないので、コマの指紋には入れない */
@@ -134,7 +150,6 @@ const checkVoice = (film: string) => {
   return null;
 };
 
-const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
 const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
 /** タグだけを見ると、createElement などで描いた、了承の無い画像が通ってしまう */
 const IMAGE_PATH = /^["'`](?:data:image\/|\S*\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#]\S*)?["'`]$)/i;
@@ -152,7 +167,7 @@ const checkImports = (film: string) => {
   const mine = codeOf(film);
   const bare = mine.filter((f) => f !== join(root, "src/parts/Photo.tsx") && drawsPicture(readFileSync(f, "utf8")));
   if (bare.length) return `画像を直に描いている: ${bare.map((f) => relative(root, f)).join("、")}。設計図の images に書き、src/parts/Photo.tsx の Photo で描く`;
-  const crossed = importsIn(mine).filter(([, to]) => inside(FILMS, to) && !inside(src, to));
+  const crossed = importsIn(mine).filter(([, to]) => inside(filmsIn(root), to) && !inside(src, to));
   return crossed.length ? `ほかの動画の部品を読み込んでいる: ${crossed.map(([f, to]) => `${relative(root, f)} → ${relative(root, to)}`).join("、")}` : null;
 };
 
@@ -163,6 +178,8 @@ const STYLE_PROPS = new Set(
   ),
 );
 const STYLE_ATTRS = new Set("className d dominantBaseline fill id stroke strokeDasharray strokeLinecap strokeLinejoin style textAnchor viewBox".split(" "));
+export const loadTypescript = (from = root): typeof import("typescript") => createRequire(join(from, "package.json"))("typescript");
+
 /**
  * 画面に出るかもしれない文。コードは構文で読み、引用符の中と、タグに挟まれた文の全部を見る。
  * 画面に出ないと分かる、読み込み先の名前・型・エラーの文・スタイルの値は除く。CSS は、画面に文を出す content だけ。
@@ -178,7 +195,7 @@ const writtenIn = (file: string) => {
     return out;
   }
   if (file.endsWith(".css")) return [...text.matchAll(/(?<![\w-])content\s*:\s*("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/g)].map(([, quoted]) => quoted.slice(1, -1));
-  const ts: typeof import("typescript") = createRequire(join(root, "package.json"))("typescript");
+  const ts = loadTypescript();
   const unseen = (node: import("typescript").Node) =>
     ts.isImportDeclaration(node) ||
     ts.isExportDeclaration(node) ||
@@ -231,12 +248,66 @@ const checkOrder = (film: string) => {
   if (badDifferences(differences)) return 'differences.json が [{ "field", "ref", "asked", "did", "why" }] の並びでない\n次: 直す';
   if (badUnchecked(unchecked)) return "unchecked.json が文の並びでない\n次: 直す";
   /** 題は、決めた値が使った題と同じ行が要る。ほかの欄は、値を機械で比べられない */
-  const open = delegated(order, plan).filter((field) => !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
+  const excused = (field: string) => field.startsWith("fixes.") && (differences as Difference[]).some((d) => d.field === field);
+  const open = delegated(order, plan).filter((field) => !excused(field) && !(decided as Decision[]).some((d) => d.field === field && (field !== "title" || d.value === plan.meta.title)));
   if (open.length) return `おまかせで決めた物と理由が無い: ${open.join("、")}\n次: ${decisions} に書く`;
   /** check-design.ts も同じ照らしをするが、付属の見本と同じ中身では短い検査になるので、ここでも見る */
   const wrong = against(plan, order, differences as Difference[]);
   if (wrong.length) return `注文に沿わない: ${wrong.join("、")}\n次: 設計図を直す`;
   return avoidedInPictures(film, order.avoid ?? []);
+};
+
+/** 元と直した物を描いて比べ、指していない場面と指した場面の結果を残す。長いので、書き出しの手前でだけ描く */
+export const comparePictures = (film: string, base: string, original: string, fixes: Fix[]) => {
+  const browser = findBrowser();
+  if (!browser || !existsSync(join(root, "node_modules/.bin/remotion"))) throw new Error("絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡す");
+  const of = inputsOf(film, base);
+  const { changed, still, shas } = compared(film, original, base, fixes, browser);
+  record(film, "pictures", { of, changed, still });
+  return shas;
+};
+
+/** 中身と注文が同じ間は、前に描いた結果を使う。無ければ null */
+export const comparedBefore = (film: string, base = root) => {
+  const { pictures } = readProgress(film);
+  return pictures?.of === inputsOf(film, base) && pictures.order === orderSha() ? pictures : null;
+};
+
+/** from は、元を読む場所。書き出しは固めた写しを渡し、途中の書き換えを混ぜない */
+export const checkKept = (film: string, drawing = false, base = root, from?: string) => {
+  const order = readOrder();
+  if (!order?.revise) return null;
+  const { project_dir: dir, fixes } = order.revise;
+  const there = paths(film, from ?? dir);
+  if (!sameAsMade(film, dir)) return "直しの元の設計図か声か絵か部品の版が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
+  const plan = readJson<Design>(paths(film, base).design);
+  if (voiceKey(plan.meta.voice) !== voiceKey(readJson<Design>(there.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
+  /** 描画は、元も直した物もこの作業フォルダの設定で描くので、違いは絵の比較に出ない */
+  if (partsOf(root) !== partsOf(dir)) return "描く部品の版か描画の設定が、元の動画と違う\n次: package.json・pnpm-lock.yaml・remotion.config.ts・tsconfig.json を元のとおりに戻す";
+  if (drawing && !comparedBefore(film, base)) {
+    try {
+      comparePictures(film, base, from ?? frozen(film, dir, "base"), fixes);
+    } catch (e) {
+      return `元の動画と絵を比べられない: ${(e as Error).message}\n次: 直す`;
+    }
+  }
+  const found = comparedBefore(film, base);
+  if (!found) return `いまの中身の絵を、まだ元の動画と比べていない\n次: node scripts/title.ts ${film}`;
+  if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
+  /** 前の場面が重なる間は本番の絵を比べられないので、共有の部品は元のままであることを求める */
+  const altered = sharedIn(from ?? dir).filter((f) => !existsSync(join(base, f)) || !readFileSync(join(base, f)).equals(readFileSync(join(from ?? dir, f))));
+  if (altered.length) return `元の動画にあった、場面どうしで共有するファイルが変わった: ${altered.join("、")}\n次: 元のとおりに戻す。変える物は、新しい名前の部品を足して、直す場面だけで使う`;
+  const list = join(paths(film).src, "differences.json");
+  const said = existsSync(list) ? readJson<Difference[]>(list) : [];
+  const out: string[] = [];
+  for (const { scene_id: id, how } of fixes) {
+    const excused = said.some((d) => d.field === `fixes.${id}.${how}` && d.ref === id);
+    if (how === "remove") {
+      const left = plan.scenes.some((s) => s.scene_id === id);
+      if (excused !== left) out.push(excused ? `場面${id} は、外さなかったと書いたのに無い` : `場面${id} を外す直しが入っていない`);
+    } else if (!excused && found.still.includes(id)) out.push(`場面${id} の直し（${how}）が入っていない`);
+  }
+  return out.length ? `頼まれた直しと合わない: ${out.join("、")}\n次: 直すか、直さない理由を differences.json に書く（field は fixes.<番号>.<直し方>、ref は場面の番号）` : null;
 };
 
 /** 注文の result.json が、同じ注文の made で、いまの MP4 を指すか */
@@ -257,7 +328,7 @@ export const rendered = (film: string) => {
 
 const CHECK = "node scripts/step.ts";
 
-type Step = { key: string; name: string; ordered?: boolean; show: (film: string) => string | null; next: (film: string) => string };
+type Step = { key: string; name: string; ordered?: boolean; revised?: boolean; show: (film: string, drawing?: boolean) => string | null; next: (film: string) => string };
 
 /** 手順の順に並べる。show は、いま何が足りないか（足りていれば null） */
 const STEPS: Step[] = [
@@ -326,6 +397,7 @@ const STEPS: Step[] = [
     next: (film) => `voice.ts readings で全部の読みを文と比べ、${CHECK} ${film} done readings <直した所を書いたファイル>`,
   },
   { key: "parts", name: "絵の部品", show: checkImports, next: () => "figures.tsx を書く。2本で使う物は src/parts/ へ移す" },
+  { key: "kept", name: "指していない場面と、頼まれた直し", ordered: true, revised: true, show: checkKept, next: () => "出た物を直す" },
   {
     key: "title",
     name: "題の1枚の了承（利用者）",
@@ -380,20 +452,24 @@ const STEPS: Step[] = [
 ];
 
 const NEEDS = {
-  title: ["job", "design", "order", "images", "voice", "parts"],
-  shots: ["job", "design", "order", "images", "voice", "parts"],
+  title: ["job", "design", "order", "images", "voice", "parts", "kept"],
+  shots: ["job", "design", "order", "images", "voice", "parts", "kept"],
   render: STEPS.map((s) => s.key).filter((k) => k !== "render"),
   all: STEPS.map((s) => s.key),
 };
 
 /** 注文が無ければ、注文だけの手順は無い */
-const steps = () => STEPS.filter((s) => !s.ordered || orderText() !== null);
+const steps = () => {
+  const text = orderText();
+  const revising = text !== null && isRevision(parseOrder(text).given);
+  return STEPS.filter((s) => (!s.ordered || text !== null) && (!s.revised || revising));
+};
 
 /** 前の手順が欠けると後の手順は読めないので、最初に足りない物で止める */
-export const missing = (film: string, what: keyof typeof NEEDS) => {
+export const missing = (film: string, what: keyof typeof NEEDS, drawing = false) => {
   const keys = isSample(film) ? NEEDS.title : NEEDS[what];
   for (const s of steps().filter((x) => keys.includes(x.key))) {
-    const [why, told] = s.show(film)?.split("\n次: ") ?? [];
+    const [why, told] = s.show(film, drawing)?.split("\n次: ") ?? [];
     /** 人がいないので、了承の言葉のファイルでなく、注文と照らす */
     if (why) return { ...s, why, next: (told ?? s.next(film)).replace(/(approve \w+) <[^>]+>/g, orderText() === null ? "$&" : "$1 --order") };
   }
@@ -408,7 +484,8 @@ export const list = (film: string) => {
 };
 
 export const pass = (film: string, what: keyof typeof NEEDS, refused?: () => void) => {
-  const m = missing(film, what);
+  /** 絵を描いて比べるのは、題・コマ・書き出しの手前だけ。様子を読むだけの呼び出しでは描かない */
+  const m = missing(film, what, true);
   if (m) {
     refused?.();
     stop(`止めた: ${m.name}: ${m.why}\n次: ${m.next}`);

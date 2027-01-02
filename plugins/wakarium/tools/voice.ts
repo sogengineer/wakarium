@@ -1,10 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
-import type { Design, Manifest, ManifestLine, SpokenVoice } from "../template/scripts/design.ts";
+import type { Design, Manifest, ManifestLine, Progress, SpokenVoice } from "../template/scripts/design.ts";
 import { DEFAULT_URL, EngineDown, engineAt, RATE, SAMPLE_TEXT, wavSeconds } from "../template/scripts/engine.ts";
+import { paths, writeWhole } from "../template/scripts/film.ts";
+/** 読み込むだけで、直しの元を指す引数を断る */
+import "../template/scripts/order.ts";
 import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
@@ -129,19 +132,7 @@ const fingerprint = (buf: Buffer) => createHash("sha256").update(buf).update("\0
 const readDesign = (path: string): Design => JSON.parse(readFileSync(path, "utf8"));
 const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 
-/** 別名を点で始めると、途中で止まって残っても書き出しの指紋に数えられない。job.ts の同じ形は外に出ていない */
-const writeAtomic = (dir: string, name: string, data: string | Buffer) => {
-  /** 決まった名前や上書きで開くと、そこに置かれたリンクをたどって、別のファイルを壊す */
-  const part = join(dir, `.${name}.${randomUUID()}.part`);
-  try {
-    writeFileSync(part, data, { flag: "wx" });
-    renameSync(part, join(dir, name));
-  } catch (error) {
-    rmSync(part, { force: true });
-    throw error;
-  }
-};
-const writeManifest = (dir: string, lines: ManifestLine[]) => writeAtomic(dir, "manifest.json", `${JSON.stringify({ lines }, null, 1)}\n`);
+const writeManifest = (dir: string, lines: ManifestLine[]) => writeWhole(join(dir, "manifest.json"), `${JSON.stringify({ lines }, null, 1)}\n`);
 /** 名前に中身の指紋を入れると、前の一覧が指す音を別の中身で上書きせず、道具が作った音も見分けられる */
 const wavName = (id: string, sha: string) => `${id}.${sha.slice(0, 16)}.wav`;
 /** 無いか読めない一覧は、何も残っていないのと同じに扱う */
@@ -165,6 +156,7 @@ const pace = async () => {
   if (!opt.design || !opt.picked) stop(USAGE);
   if (!existsSync(`${opt.picked}.json`)) stop(`${opt.picked} は、try が作った声でない`);
   const voice: SpokenVoice = JSON.parse(readFileSync(`${opt.picked}.json`, "utf8"));
+  pointedScenes(opt.design);
   await sameEngine(voice);
   const d = readDesign(opt.design);
   const longest = d.scenes
@@ -195,18 +187,55 @@ const readings = () => {
   console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.ts --fill の後に make --only で作り直す`);
 };
 
+const kindOf = (text: string) => {
+  try {
+    return (JSON.parse(text) as { kind?: unknown }).kind;
+  } catch {
+    return null;
+  }
+};
+/** 直しの注文があるときは、その注文で直しを始めたフォルダにだけ書く。ほかは元の動画かもしれない */
+const ordered = (job: Progress["job"]) => {
+  const path = process.env.WAKARIUM_ORDER;
+  if (!path) return;
+  if (!existsSync(path)) stop(`止めた: 注文のファイルが無い: ${path}`);
+  const text = readFileSync(path, "utf8");
+  if (kindOf(text) !== "new" && job?.sha !== createHash("sha256").update(text).digest("hex")) stop("止めた: この作業フォルダは、この直しの注文で始めた物でない\n次: 直しを始めた作業フォルダの設計図と声を指す。まだなら node scripts/job.ts start");
+};
+
+/** 直しで声を作ってよい場面と、作り直さない文。job.ts start の記録を見る。注文が渡されないことがある */
+const pointedScenes = (design: string) => {
+  const progress = join(dirname(design), "progress.json");
+  const { job } = existsSync(progress) ? (JSON.parse(readFileSync(progress, "utf8")) as Progress) : ({} as Progress);
+  if (job?.pointed && !job.sha) stop("止めた: 直しの始めの手順が終わっていない\n次: node scripts/job.ts start からやり直す");
+  ordered(job);
+  if (!job?.pointed) return null;
+  return { scenes: new Set(job.pointed), locked: new Set(job.locked) };
+};
+
+/** 出し先を取り違えると、元の動画の声を書き換える。直しでは、設計図と同じ作業フォルダの声だけに書く */
+const ownVoice = (design: string, out: string) => {
+  const src = dirname(resolve(design));
+  const { voice } = paths(basename(src), realpathSync(resolve(src, "../../..")));
+  if (!existsSync(out) || realpathSync(out) !== voice) stop(`止めた: 直しの声の出し先が、この作業フォルダの物でない: ${out}\n次: --out に ${voice} を指す`);
+};
+
 const make = async () => {
   if (!opt.design || !opt.out) stop(USAGE);
   const plan = readDesign(opt.design);
   const { scenes, meta } = plan;
   if (!opt.silent && !meta.voice) stop("止めた: 利用者が選んだ声が、設計図にまだ無い\n次: voice.ts try で聞き比べてもらい、選ばれた WAV を voice.ts pace --picked に渡す");
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
-  if (voice && meta.voice) await sameEngine(meta.voice);
+  const pointed = pointedScenes(opt.design);
+  if (pointed && opt.silent) stop("止めた: 直しでは、無音の声を作らない");
+  if (pointed) ownVoice(opt.design, opt.out);
+  if (voice && meta.voice && !pointed) await sameEngine(meta.voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
+  /** 一覧は番号で引くので、重なると指していない場面が別の文の声になる */
+  const twice = lines.filter((l, i) => lines.findIndex((o) => o.line_id === l.line_id) !== i).map((l) => l.line_id);
+  if (pointed && twice.length) stop(`止めた: 文の番号が重なっている: ${[...new Set(twice)].join(",")}\n次: check-design.ts で設計図を直す`);
   const out = opt.out;
-  const only = opt.only?.split(",");
-  for (const id of only ?? []) if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
   const before = new Map(previousLines(out).map((l): [string, ManifestLine] => [l.line_id, l]));
   /** 音まで照らさないと、途中で止まって上書きされた音を、古い行が指したまま残す */
   const usable = (l: (typeof lines)[number]) => {
@@ -215,16 +244,29 @@ const make = async () => {
     const file = join(out, m.file);
     return existsSync(file) && fingerprint(readFileSync(file)) === m.sha ? m : undefined;
   };
+  const here = pointed ? scenes.filter((s) => pointed.scenes.has(s.scene_id)).flatMap((s) => s.lines) : lines;
+  /** 直しでは、--only が無くても全部は作り直さない。指した場面の、変わったか声の無い文だけを作る */
+  const only = opt.only?.split(",") ?? (pointed ? here.filter((l) => !usable(l)).map((l) => l.line_id) : null);
+  const mine = here.filter((l) => !pointed?.locked.has(l.line_id));
+  const beyond = (only ?? []).filter((id) => lines.some((l) => l.line_id === id) && !mine.some((l) => l.line_id === id));
+  if (beyond.length) stop(`止めた: 指していない場面の声は作り直さない: ${beyond.join(",")}`);
+  for (const id of only ?? []) if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);
   const missing = lines.some((l) => !before.has(l.line_id));
   const resume = !only && !opt.silent && missing;
   const made = lines.map((l) => (only ? (only.includes(l.line_id) ? undefined : usable(l)) : resume ? usable(l) : undefined));
   const stale = lines.filter((l, i) => only && !only.includes(l.line_id) && !made[i]);
-  if (stale.length) stop(`文か声か音が合わないのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}${missing ? "\n次: --only を付けずに流すと、残りだけ作る" : ""}`);
+  /** 直しで指していない場面の声は、--only を外しても作れない */
+  const fillable = pointed ? opt.only && stale.every((l) => mine.includes(l)) : missing;
+  if (stale.length) stop(`文か声か音が合わないのに、作り直す物に入っていない: ${stale.map((l) => l.line_id).join(",")}${fillable ? "\n次: --only を付けずに流すと、残りだけ作る" : ""}`);
+  /** 直しで作る物が無ければ、エンジンを呼ばない */
+  if (meta.voice && pointed && only?.length) await sameEngine(meta.voice);
   const save = () =>
     writeManifest(
       out,
       made.filter((l) => l !== undefined),
     );
+  /** 直しでは中身だけから名を作る。文の番号を入れると、書き方しだいで別の文の声に上書きする */
+  const nameOf = (id: string, sha: string) => (pointed ? `${sha}.wav` : wavName(id, sha));
   const failed: { line: (typeof lines)[number]; error: Error }[] = [];
   let saved = 0;
   let next = 0;
@@ -237,8 +279,8 @@ const make = async () => {
         const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
         const duration_sec = Number(wavSeconds(wav).toFixed(3));
         const sha = fingerprint(wav);
-        const file = wavName(l.line_id, sha);
-        writeAtomic(out, file, wav);
+        const file = nameOf(l.line_id, sha);
+        writeWhole(join(out, file), wav);
         made[at] = { line_id: l.line_id, file, duration_sec, caption: l.caption, speech: l.speech, kana, voice, sha };
         try {
           save();
@@ -257,20 +299,23 @@ const make = async () => {
   if (failed.length) {
     const down = failed.some((f) => f.error instanceof EngineDown);
     const why = failed.map((f) => `${f.line.line_id}「${f.line.speech}」: ${f.error.message}`).join("\n");
-    const again = only && saved ? "--only を付けずに流す（残りだけ作る）" : "同じ命令をもう一度流す";
+    const again = opt.only && saved ? "--only を付けずに流す（残りだけ作る）" : "同じ命令をもう一度流す";
     stop(`止めた: 声を作る途中で失敗した\n${why}\nこの実行でできて残った声: ${saved}文\n次: ${again}`, down ? 2 : 1, down ? "voice_engine_down" : "internal");
   }
   const lineup = made.filter((l) => l !== undefined);
+  /** 直しで1文も作らなくても、外した場面の行は一覧から除く */
+  if (!saved) save();
   /** 由来を確かめずに消すと、利用者が置いた音まで失う */
   const kept = new Set(lineup.map((l) => l.file));
-  const listedSha = new Map([...before.values()].map((m) => [m.file, m.sha]));
-  const named = (name: string) => lines.some((l) => name.startsWith(`${l.line_id}.`) && /^[0-9a-f]{16}\.wav$/.test(name.slice(l.line_id.length + 1)));
+  /** 直しでは、元から写した音には手を付けず、直しの中で作った音だけを片付ける */
+  const listedSha = new Map((pointed ? [] : [...before.values()]).map((m) => [m.file, m.sha]));
+  const named = (name: string) => (pointed ? /^[0-9a-f]{64}\.wav$/.test(name) : lines.some((l) => name.startsWith(`${l.line_id}.`) && /^[0-9a-f]{16}\.wav$/.test(name.slice(l.line_id.length + 1))));
   for (const name of readdirSync(out)) {
     /** 道具が作りうる名前でない物まで開くと、利用者の物が読めないだけで作成が失敗する */
     if (kept.has(name) || !(listedSha.has(name) || named(name))) continue;
     try {
       const sha = fingerprint(readFileSync(join(out, name)));
-      if (sha === listedSha.get(name) || lines.some((l) => name === wavName(l.line_id, sha))) rmSync(join(out, name));
+      if (sha === listedSha.get(name) || lines.some((l) => name === nameOf(l.line_id, sha))) rmSync(join(out, name));
     } catch {
       /** 声はもうそろっているので、古い音の片付けの失敗で作成を失敗にしない */
     }

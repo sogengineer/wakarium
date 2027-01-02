@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
-import { inputsOf, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
+import { checkKept, comparePictures, inputsOf, notesOf, orderSha, partsOf, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
+import { conditions, drawAlone, frozen } from "./pictures.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
+import { sceneShas } from "./scene-sha.ts";
 import { browserPath } from "./stage.ts";
 import { takeTitle } from "./title.ts";
 
@@ -37,8 +39,9 @@ pass(film, "render", () => {
 writeStatus(film, "rendering");
 typecheck(film);
 
-const { entry, manifest, still, made, mp4: out, poster } = paths(film);
+const { manifest, still, made, mp4: out, poster } = paths(film);
 const inputs = inputsOf(film);
+const parts = partsOf(root);
 const notes = notesOf(film);
 const scenes = scenesOf(film);
 const browser = browserPath();
@@ -58,9 +61,18 @@ const run = (cmd: string, args: string[]) => {
   return r;
 };
 
+/** 注文の動画は、固めた写しから書き出し、場面を見比べる値も同じ写しから描く */
+const revised = order?.revise;
+const source = order ? frozen(film, root, "now") : root;
+if (order && inputsOf(film, source) !== inputs) stop("書き出している間に中身が変わった。もう一度流す", 1);
+/** 元も1度だけ写して固める。元を読み直すと、途中の書き換えで照らしと結果が食い違う */
+const original = revised ? frozen(film, revised.project_dir, "base") : null;
+/** 注文の動画は、直しの元になる。後で描き直した絵と同じになるように、同じ条件で書き出す */
+const how = order ? conditions(source, browser) : ["--log=error", `--browser-executable=${browser}`];
+
 /** ここから MP4 を作り直すので、前の made を消す。残すと、途中で強制終了された後に読まれる */
 if (order) rmSync(RESULT, { force: true });
-run(join(root, "node_modules/.bin/remotion"), ["render", entry, "Film", raw, "--log=error", `--browser-executable=${browser}`]);
+run(join(root, "node_modules/.bin/remotion"), ["render", paths(film, source).entry, "Film", raw, ...how]);
 
 const goal = "I=-16:TP=-1.5:LRA=11";
 // biome-ignore lint/style/noNonNullAssertion: ffmpeg が成功すれば、測った値の JSON は必ず出る
@@ -123,18 +135,38 @@ if (!checks.every(([, ok]) => ok)) {
     1,
   );
 }
-if (inputsOf(film) !== inputs || notesOf(film) !== notes) {
+const unchanged = () => {
+  if (inputsOf(film) === inputs && partsOf(root) === parts && notesOf(film) === notes) return;
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
+};
+let shas = new Map<number, string>();
+if (original && revised) {
+  /** 直しは、結果を書く直前に、指していない場面が元のままかを、描いた絵で比べ直す */
+  shas = comparePictures(film, source, original, revised.fixes);
+} else if (order) {
+  /** 値が作れないだけなら、書き出せた動画を失敗にしない */
+  try {
+    shas = sceneShas(film, source, drawAlone(film, source, browser));
+  } catch (e) {
+    console.error(`場面を見比べる値を作れない: ${(e as Error).message}`);
+  }
 }
-const result = order ? madeResult(film, order, Number(format.duration), run) : null;
+const moved = original ? checkKept(film, false, source, original) : null;
+if (moved) {
+  for (const f of [out, poster]) rmSync(f, { force: true });
+  stop(moved, 1, "check_failed");
+}
+const result = order ? madeResult(film, order, Number(format.duration), run, shas, source) : null;
+/** 見比べも結果の組み立ても長いので、その間の書き換えを全部の後で照らす */
+unchanged();
 /** 別の注文に差し替わっていれば、できた物はその注文の動画ではない */
 if (orderChanged()) {
   for (const f of [out, poster]) rmSync(f, { force: true });
   stop("書き出している間に注文が変わったので、MP4 を消した\n次: node scripts/job.ts start からやり直す", 1);
 }
 const { voice } = readJson<Manifest>(manifest).lines[0];
-const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha(), notes };
+const record: Made = { inputs, parts, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha(), notes, ...(order ? { one_page: true } : {}) };
 writeFileSync(made, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`使った物の指紋 → ${made}`);
 if (result) {

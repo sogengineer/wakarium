@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Draft, DraftScene } from "../template/scripts/design.ts";
+/** 読み込むだけで、直しの元を指す引数を断る */
+import "../template/scripts/order.ts";
 
 const [designPath, outPath] = process.argv.slice(2);
 if (!outPath) {

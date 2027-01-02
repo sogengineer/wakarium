@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { engineAt } from "./engine.ts";
 import { root } from "./film.ts";
+import { isRevision, orderText, parseOrder } from "./order.ts";
 import { findBrowser } from "./stage.ts";
 
 const MIN_NODE = "22.18";
@@ -24,16 +25,20 @@ const item = (name: string, found: string | null | undefined, ok = Boolean(found
 const [major, minor] = process.versions.node.split(".").map(Number);
 const [needMajor, needMinor] = MIN_NODE.split(".").map(Number);
 const browser = findBrowser(project);
-const engine = await engineAt()
-  .name()
-  .catch(() => null);
+/** 直しは、文を変えた時しか声を作らない。要る時は voice.ts がエンジンの停止を返すので、ここではつながない */
+const revision = isRevision(parseOrder(orderText() ?? "").given);
+const engine = revision
+  ? null
+  : await engineAt()
+      .name()
+      .catch(() => null);
 const items = [
   item("node", process.versions.node, major > needMajor || (major === needMajor && minor >= needMinor)),
   item("ffmpeg", version("ffmpeg", ["-version"])),
   item("ffprobe", version("ffprobe", ["-version"])),
   item("pnpm", version("pnpm", ["--version"]) ?? version("corepack", ["pnpm", "--version"])),
   { name: "browser", ok: browser !== null, version: null },
-  item("engine", engine),
+  ...(revision ? [] : [item("engine", engine)]),
 ];
 const missing = items.filter((i) => !i.ok).map((i) => i.name);
 const kind = missing.some((n) => n !== "engine") ? "requirement_missing" : "voice_engine_down";
