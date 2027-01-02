@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
-import { checker, design, engine, node, picture, run, sample, triedWav, whole, work } from "./helpers.mjs";
+import { checker, design, engine, extra, node, picture, run, sample, triedWav, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
@@ -389,6 +391,233 @@ test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", ()
     assert.equal((await run("voice.ts", "make", ...to, "--only", "s02-1")).code, 0);
     assert.equal(count(), start + 1 + design().scenes.length);
     assert.equal((await run("voice.ts", "make", ...to, "--only", "s99-1")).code, 2);
+  }));
+
+/** 文ごとに声の文が違う設計図。pick を通さず、声を選んだ形で書く */
+const spoken = (name, change = () => {}) => {
+  const d = whole();
+  d.meta.target_sec = [0, 999];
+  d.meta.voice = { speaker: "7", speed: 1, engine: "にせ 1.0", beats_per_sec: 8 };
+  for (const [i, l] of d.scenes.flatMap((s) => s.lines).entries()) l.speech = `${i + 1}番。${l.speech}`;
+  change(d);
+  const dir = mkdtempSync(join(work, `${name}-`));
+  const path = join(dir, "design.json");
+  writeFileSync(path, JSON.stringify(d));
+  const out = join(dir, "voice");
+  return { path, out, lines: d.scenes.flatMap((s) => s.lines), to: (url) => ["--url", url, "--design", path, "--out", out] };
+};
+const listed = (out) => JSON.parse(readFileSync(join(out, "manifest.json"), "utf8")).lines;
+/** 一覧に載った声は、どれもその音と合う */
+const matching = (out) => {
+  const rows = listed(out);
+  for (const l of rows)
+    assert.equal(
+      createHash("sha256")
+        .update(readFileSync(join(out, l.file)))
+        .update("\0")
+        .digest("hex"),
+      l.sha,
+      l.line_id,
+    );
+  return rows;
+};
+/** asked は、エンジンに頼まれた声の文。failing の文は、断るかつながりを切る */
+const speaking = async (use) => {
+  const asked = [];
+  const failing = new Map();
+  await engine((url) => use(url, asked, failing), {
+    fail: (text) => {
+      asked.push(text);
+      return failing.get(text);
+    },
+  });
+};
+
+for (const [name, how, code, reason] of [
+  ["断られた", "refuse", 1, /audio_query 422: 読めない文/],
+  ["つながりが切れた", "cut", 2, /声のエンジンにつながらない/],
+  ["音の受け取り中に切れた", "drop", 2, /声のエンジンにつながらない/],
+  ["途中で切れた音を返された", "short", 1, /WAV が途中で切れている/],
+  ["長さを読めない音を返された", "mute", 1, /WAV の長さを読めない/],
+])
+  test(`途中の1文が${name}ら、文を言って止まり、もう一度流すと残りだけ作る`, () =>
+    speaking(async (url, asked, failing) => {
+      const { out, lines, to } = spoken("stop");
+      failing.set(lines[4].speech, how);
+      const first = await run("voice.ts", "make", ...to(url));
+      assert.equal(first.code, code, first.out);
+      assert.match(first.out, new RegExp(`s05-1「${lines[4].speech}」`));
+      assert.match(first.out, reason);
+      assert.match(first.out, /次: 同じ命令をもう一度流す/);
+      const done = matching(out);
+      assert.ok(done.length >= 4 && done.length < lines.length && !done.some((l) => l.line_id === "s05-1"), first.out);
+      const wavs = done.map((l) => readFileSync(join(out, l.file)));
+      failing.clear();
+      asked.length = 0;
+      const second = await run("voice.ts", "make", ...to(url));
+      assert.equal(second.code, 0, second.out);
+      const rest = lines.filter((l) => !done.some((m) => m.line_id === l.line_id)).map((l) => l.speech);
+      assert.deepEqual(asked.toSorted(), rest.toSorted());
+      for (const [i, l] of done.entries()) assert.deepEqual(readFileSync(join(out, l.file)), wavs[i]);
+      assert.deepEqual(
+        matching(out).map((l) => l.line_id),
+        lines.map((l) => l.line_id),
+      );
+      asked.length = 0;
+      assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+      assert.equal(asked.length, lines.length);
+    }));
+
+test("一部の作り直しが途中で止まっても一覧は音と合い、--only を付けずに流すと残りだけ作る", () =>
+  speaking(async (url, asked, failing) => {
+    const { out, lines, to } = spoken("partial");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const before = readFileSync(join(out, "manifest.json"), "utf8");
+    const only = [...to(url), "--only", "s02-1,s03-1"];
+
+    failing.set(lines[1].speech, "refuse").set(lines[2].speech, "refuse");
+    const none = await run("voice.ts", "make", ...only);
+    assert.equal(none.code, 1, none.out);
+    assert.match(none.out, /s02-1「/);
+    assert.match(none.out, /次: 同じ命令をもう一度流す/);
+    assert.equal(readFileSync(join(out, "manifest.json"), "utf8"), before);
+    matching(out);
+
+    failing.delete(lines[1].speech);
+    const one = await run("voice.ts", "make", ...only);
+    assert.equal(one.code, 1, one.out);
+    assert.match(one.out, /次: --only を付けずに流す/);
+    assert.equal(matching(out).length, lines.length - 1);
+
+    const blocked = await run("voice.ts", "make", ...to(url), "--only", "s02-1");
+    assert.equal(blocked.code, 2, blocked.out);
+    assert.match(blocked.out, /作り直す物に入っていない: s03-1\n次: --only を付けずに流すと、残りだけ作る/);
+
+    failing.clear();
+    asked.length = 0;
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    assert.deepEqual(asked, [lines[2].speech]);
+    assert.equal(matching(out).length, lines.length);
+  }));
+
+/** k 回目のファイルの書き込みか改名の、前・後・書きかけで強制終了させる。throw は、その操作だけを失敗させる */
+const KILL = `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const [at, when] = process.env.KILL_AT.split(":");
+let count = 0;
+for (const name of ["writeFileSync", "renameSync"]) {
+  const real = fs[name];
+  fs[name] = (...args) => {
+    if (++count !== Number(at)) return real(...args);
+    if (when === "throw") throw new Error("改名できない");
+    if (when === "half" && name === "writeFileSync") real(args[0], args[1].slice(0, args[1].length >> 1));
+    if (when === "after") real(...args);
+    process.kill(process.pid, "SIGKILL");
+  };
+}
+syncBuiltinESMExports();
+`;
+
+/** パスのまま渡すと、空白で分かれて前置きを読めない */
+const killing = (at) => {
+  const preload = join(work, "kill.mjs");
+  writeFileSync(preload, KILL);
+  return { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, KILL_AT: at };
+};
+
+test("一覧の保存に失敗した文は、もう片方の保存でも一覧に載らず、残った数と合う", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("unsaved");
+    extra.env = killing("3:throw");
+    const first = await run("voice.ts", "make", ...to(url));
+    extra.env = process.env;
+    assert.equal(first.code, 1, first.out);
+    assert.match(first.out, /改名できない/);
+    assert.match(first.out, /この実行でできて残った声: 1文/);
+    assert.equal(matching(out).length, 1);
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    assert.equal(matching(out).length, lines.length);
+  }));
+
+test("一部の作り直しで音を書き込めなければ、前の一覧と音がそのまま残る", () =>
+  speaking(async (url) => {
+    const { out, to } = spoken("unwritten");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const before = readFileSync(join(out, "manifest.json"), "utf8");
+    extra.env = killing("1:throw");
+    const cut = await run("voice.ts", "make", ...to(url), "--only", "s02-1");
+    extra.env = process.env;
+    assert.equal(cut.code, 1, cut.out);
+    assert.match(cut.out, /この実行でできて残った声: 0文/);
+    assert.equal(readFileSync(join(out, "manifest.json"), "utf8"), before);
+    matching(out);
+  }));
+
+for (const [name, more] of [
+  ["全部作る", []],
+  ["一部を作り直す", ["--only", "s02-1,s03-1"]],
+])
+  test(`声を作る道具がどこで強制終了しても、一覧は音と合い、流し直せば完成する: ${name}`, () =>
+    speaking(async (url) => {
+      const { out, lines, to } = spoken("kill", (d) => (d.scenes.length = 3));
+      const again = spoken("kill-changed", (d) => {
+        d.scenes.length = 3;
+        d.scenes[1].lines[0].speech = "作り直した2番の文です。";
+        d.scenes[2].lines[0].speech = "作り直した3番の文です。";
+      });
+      const args = more.length ? ["--url", url, "--design", again.path, "--out", out] : to(url);
+      let stopped = 0;
+      for (const when of ["before", "half", "after"])
+        for (let k = 1; ; k++) {
+          rmSync(out, { recursive: true, force: true });
+          if (more.length) assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+          extra.env = killing(`${k}:${when}`);
+          const cut = await run("voice.ts", "make", ...args, ...more);
+          extra.env = process.env;
+          if (cut.code === 0) break;
+          assert.equal(cut.signal, "SIGKILL", cut.out);
+          stopped++;
+          if (existsSync(join(out, "manifest.json"))) matching(out);
+          const rest = await run("voice.ts", "make", ...args);
+          assert.equal(rest.code, 0, `${k}:${when} ${rest.out}`);
+          assert.equal(matching(out).length, lines.length);
+          assert.deepEqual(readdirSync(out).filter((f) => !f.startsWith(".")).length, lines.length + 1);
+        }
+      assert.ok(stopped >= 9, String(stopped));
+    }));
+
+test("書きかけの名前にリンクが置かれていても、指す先の音や別のファイルを上書きしない", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("linked");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const outside = join(work, "linked-outside.txt");
+    writeFileSync(outside, "利用者のファイル");
+    symlinkSync(outside, join(out, ".manifest.json.part"));
+    const again = spoken("linked-changed", (d) => (d.scenes[1].lines[0].speech = "作り直した2番の文です。"));
+    const remade = await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out, "--only", "s02-1");
+    assert.equal(remade.code, 0, remade.out);
+    assert.equal(readFileSync(outside, "utf8"), "利用者のファイル");
+    assert.ok(!lstatSync(join(out, "manifest.json")).isSymbolicLink());
+    assert.equal(matching(out).length, lines.length);
+  }));
+
+test("作り直しの片付けは道具が作った古い音だけを消し、利用者が置いた音は残す", () =>
+  speaking(async (url) => {
+    const { out, lines, to } = spoken("own");
+    assert.equal((await run("voice.ts", "make", ...to(url))).code, 0);
+    const own = [`${lines[0].line_id}.wav`, `${lines[0].line_id}.2.wav`, `${lines[0].line_id}.0123456789abcdef.wav`];
+    for (const name of own) writeFileSync(join(out, name), "聞き比べ用");
+    /** 読めない物が置かれていても、声は完成する */
+    symlinkSync(join(out, "no-such.wav"), join(out, "preview.wav"));
+    mkdirSync(join(out, `${lines[0].line_id}.fedcba9876543210.wav`));
+    const old = listed(out)[1].file;
+    const again = spoken("own-changed", (d) => (d.scenes[1].lines[0].speech = "作り直した2番の文です。"));
+    assert.equal((await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out, "--only", "s02-1")).code, 0);
+    assert.equal((await run("voice.ts", "make", "--url", url, "--design", again.path, "--out", out)).code, 0);
+    for (const name of own) assert.equal(readFileSync(join(out, name), "utf8"), "聞き比べ用", name);
+    assert.ok(!existsSync(join(out, old)), old);
+    matching(out);
   }));
 
 const twoEngines = (first, second, use) => engine((a) => engine((b) => use(a, b), second), first);

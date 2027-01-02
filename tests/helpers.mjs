@@ -24,7 +24,7 @@ export const node = async (path, ...args) => {
     const { stdout } = await promisify(execFile)(process.execPath, [path, ...args], { cwd: extra.cwd, env: extra.env });
     return { code: 0, out: stdout };
   } catch (e) {
-    return { code: e.code, out: `${e.stdout}${e.stderr}` };
+    return { code: e.code, signal: e.signal, out: `${e.stdout}${e.stderr}` };
   }
 };
 export const run = (tool, ...args) => node(join(tools, tool), ...args);
@@ -66,7 +66,7 @@ export const triedWav = (dir, { speaker, speed = 1, engine }) => {
 };
 
 /** 1秒に pace 拍で話す、にせのエンジン */
-export const engine = async (use, { pace = 8, version = () => "1.0", brand = "にせ", uuid } = {}) => {
+export const engine = async (use, { pace = 8, version = () => "1.0", brand = "にせ", uuid, fail = () => null } = {}) => {
   const asked = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -75,10 +75,16 @@ export const engine = async (use, { pace = 8, version = () => "1.0", brand = "�
     if (url.pathname === "/aivm_models") return res.end(JSON.stringify({ m: { manifest: { license: "# 架空の利用条件 1.0\n本文", speakers: [{ uuid: "u-a" }] } } }));
     if (url.pathname === "/engine_manifest") return res.end(JSON.stringify({ name: "engine", brand_name: brand, uuid }));
     if (url.pathname === "/version") return res.end(JSON.stringify(version()));
-    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }] }));
+    const failure = url.pathname === "/audio_query" && fail(url.searchParams.get("text"));
+    if (failure === "cut") return req.socket.destroy();
+    if (failure === "refuse") {
+      res.statusCode = 422;
+      return res.end("読めない文");
+    }
+    if (url.pathname === "/audio_query") return res.end(JSON.stringify({ accent_phrases: [{ moras: [...url.searchParams.get("text")].map((text) => ({ text })), pause_mora: null }], drop: failure === "drop", short: failure === "short", mute: failure === "mute" }));
     const body = [];
     for await (const part of req) body.push(part);
-    const { accent_phrases, speedScale } = JSON.parse(Buffer.concat(body));
+    const { accent_phrases, speedScale, drop, short, mute } = JSON.parse(Buffer.concat(body));
     const size = Math.round((beats(accent_phrases[0].moras.map((m) => m.text).join("")) / pace / speedScale) * 44100) * 2;
     const wav = Buffer.alloc(44 + size);
     wav.write("RIFF", 0);
@@ -86,12 +92,16 @@ export const engine = async (use, { pace = 8, version = () => "1.0", brand = "�
     wav.writeUInt32LE(16, 16);
     wav.writeUInt16LE(1, 20);
     wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(44100, 24);
+    wav.writeUInt32LE(mute ? 0 : 44100, 24);
     wav.writeUInt16LE(2, 32);
     wav.writeUInt16LE(16, 34);
     wav.write("data", 36);
     wav.writeUInt32LE(size, 40);
-    return res.end(wav);
+    if (drop) {
+      res.writeHead(200, { "Content-Length": wav.length });
+      return res.write(wav.subarray(0, 22), () => req.socket.destroy());
+    }
+    return res.end(short ? wav.subarray(0, 46) : wav);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   try {

@@ -22,7 +22,14 @@ export const wavSeconds = (buf: Buffer) => {
       rate = buf.readUInt32LE(at + 12);
       align = buf.readUInt16LE(at + 20);
     }
-    if (id === "data") return Math.min(size, buf.length - at - 8) / align / rate;
+    if (id === "data") {
+      /** ある分だけで数えると、途中で切れた音が、できた声として使い回される */
+      if (size > buf.length - at - 8) throw new Error("WAV が途中で切れている");
+      const sec = size / align / rate;
+      /** 標本化周波数や1標本の長さが0の音を通すと、秒数の無い声ができた行として使い回される */
+      if (!(Number.isFinite(sec) && sec > 0)) break;
+      return sec;
+    }
     at += 8 + size + (size % 2);
   }
   throw new Error("WAV の長さを読めない");
@@ -34,9 +41,12 @@ const PACE_TEXTS = [SAMPLE_TEXT, "人が書いた本文は変えずに、目印�
 
 export const engineAt = (url = process.env.TTS_URL ?? DEFAULT_URL) => {
   const ask = async (path: string, params: Record<string, string> = {}, init: RequestInit = {}) => {
-    const res = await fetch(`${url}${path}?${new URLSearchParams(params)}`, init).catch((e: Error & { cause?: Error }) => {
-      throw new EngineDown(`声のエンジンにつながらない（${url}）: ${e.cause?.message ?? e.message}`);
-    });
+    /** 本文もここで受け取らないと、途中で切れたときにエンジンの停止と分からない */
+    const res = await fetch(`${url}${path}?${new URLSearchParams(params)}`, init)
+      .then(async (r) => new Response(await r.arrayBuffer(), r))
+      .catch((e: Error & { cause?: Error }) => {
+        throw new EngineDown(`声のエンジンにつながらない（${url}）: ${e.cause?.message ?? e.message}`);
+      });
     if (!res.ok) throw new Error(`${path} ${res.status}: ${(await res.text()).slice(0, 300)}`);
     return res;
   };
