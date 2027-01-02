@@ -172,14 +172,14 @@ const ordered = (job: Progress["job"]) => {
   if (kindOf(text) !== "new" && job?.sha !== createHash("sha256").update(text).digest("hex")) stop("止めた: この作業フォルダは、この直しの注文で始めた物でない\n次: 直しを始めた作業フォルダの設計図と声を指す。まだなら node scripts/job.ts start");
 };
 
-/** 直しで声を作ってよい場面。job.ts start の記録を見る。注文が渡されないことがある */
+/** 直しで声を作ってよい場面と、作り直さない文。job.ts start の記録を見る。注文が渡されないことがある */
 const pointedScenes = (design: string) => {
   const progress = join(dirname(design), "progress.json");
   const { job } = existsSync(progress) ? (JSON.parse(readFileSync(progress, "utf8")) as Progress) : ({} as Progress);
   if (job?.pointed && !job.sha) stop("止めた: 直しの始めの手順が終わっていない\n次: node scripts/job.ts start からやり直す");
   ordered(job);
   if (!job?.pointed) return null;
-  return new Set(job.pointed);
+  return { scenes: new Set(job.pointed), locked: new Set(job.locked) };
 };
 
 /** 出し先を取り違えると、元の動画の声を書き換える。直しでは、設計図と同じ作業フォルダの声だけに書く */
@@ -207,9 +207,10 @@ const make = async () => {
   const out = opt.out;
   const kept = new Map(pointed || opt.only ? readManifest(out).lines.map((l): [string, ManifestLine] => [l.line_id, l]) : []);
   const differs = (l: Design["scenes"][number]["lines"][number]) => kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption;
-  const mine = pointed ? scenes.filter((s) => pointed.has(s.scene_id)).flatMap((s) => s.lines) : lines;
+  const here = pointed ? scenes.filter((s) => pointed.scenes.has(s.scene_id)).flatMap((s) => s.lines) : lines;
   /** 直しでは、--only が無くても全部は作り直さない。指した場面の、変わった文だけを作る */
-  const only = opt.only?.split(",") ?? (pointed ? mine.filter(differs).map((l) => l.line_id) : null);
+  const only = opt.only?.split(",") ?? (pointed ? here.filter(differs).map((l) => l.line_id) : null);
+  const mine = here.filter((l) => !pointed?.locked.has(l.line_id));
   const beyond = (only ?? []).filter((id) => lines.some((l) => l.line_id === id) && !mine.some((l) => l.line_id === id));
   if (beyond.length) stop(`止めた: 指していない場面の声は作り直さない: ${beyond.join(",")}`);
   for (const id of only ?? []) if (!lines.some((l) => l.line_id === id)) stop(`${id} は設計図に無い`);

@@ -981,3 +981,64 @@ test("題の場面の言い方を頼まれて題を残したら、理由を diff
       await ok(project, "step.ts", film, "approve", "title", "--order");
     });
   }));
+
+test("結果を作る途中で元の声が変わっても、指していない場面が変わったまま、できたと言わない", () =>
+  engine(async (url) => {
+    const project = await newProject("base-moving");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      await reread(project, url);
+      await finish(project);
+      rmSync(join(project, "result.json"));
+      rmSync(paths(film, project).made);
+      await begin(project);
+      const other = join(work, "other.wav");
+      writeFileSync(other, "別の声");
+      const wav = join(source.voice, "s02-1.wav");
+      extra.env = { ...extra.env, FAKE_CUT: `${other}\n${wav}` };
+      /** spoiled は字として読み書きするので、声は生のまま控えて戻す */
+      const kept = readFileSync(wav);
+      try {
+        await ok(project, "render.ts", film);
+        assert.notDeepEqual(readFileSync(wav), kept, "結果を作る途中で、元の声が変わっている");
+      } finally {
+        writeFileSync(wav, kept);
+      }
+    });
+    const done = json(join(project, "result.json"));
+    assert.deepEqual([done.outcome, done.changed_scenes], ["made", []]);
+  }));
+
+test("直しの元の中には、新しい作業フォルダを作らず、元は何も変わらない", async () => {
+  give();
+  const before = contents(first);
+  await within(envFor(second, ""), async () => {
+    const made = await run("new-project.ts", join(first, "src/nested/deeper"));
+    assert.equal(made.code, 1, made.out);
+    assert.match(made.out, /直しの元の作業フォルダの中にある/);
+  });
+  assert.deepEqual(contents(first), before);
+  assert.ok(!existsSync(join(first, "src/nested")));
+});
+
+test("指していない場面の文を指した場面へ移して読みを変えても、声は作り直さない", () =>
+  engine(async (url, asked) => {
+    const project = await newProject("moved-line");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const before = wavs(project);
+      change(paths(film, project).design, (d) => {
+        const [line] = sceneOf(d, 2).lines.splice(0, 1);
+        sceneOf(d, 5).lines.push({ ...line, speech: "別の読み" });
+      });
+      for (const more of [[], ["--only", "s02-1"]]) {
+        const told = await voice(project, url, ...more);
+        assert.notEqual(told.code, 0, told.out);
+      }
+      assert.match((await voice(project, url, "--only", "s02-1")).out, /指していない場面の声は作り直さない: s02-1/);
+      assert.equal(calls(asked), 0);
+      assert.deepEqual(wavs(project), before);
+    });
+  }));

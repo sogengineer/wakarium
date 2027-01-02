@@ -4,13 +4,13 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
-import { filesIn, isMain, paths, root, stop, writeWhole } from "./film.ts";
+import { filesIn, isMain, paths, readJson, root, stop, within, writeWhole } from "./film.ts";
 import { changedSince, inputsOf, list, RESULT, record, rendered, sameAsMade } from "./gate.ts";
-import { baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
+import { baseDir, baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 import { carry, copyBase, removeScenes } from "./revise.ts";
 import { typescriptHome } from "./scene-sha.ts";
 import { findBrowser } from "./stage.ts";
@@ -116,15 +116,6 @@ const create = (from: string, to: string) => {
 const heldByOther = (me: Lock) => {
   const lock = lockIn(textOf(LOCK));
   return !mineIs(lock, me) && alive(lock) ? lock.pid : null;
-};
-
-const within = (dir: string, path: string) => {
-  const to = relative(realpathSync(dir), realpathSync(path));
-  return !to.startsWith("..") && !isAbsolute(to);
-};
-const baseDir = () => {
-  const dir = (parseOrder(orderText() ?? "").given as { base?: { project_dir?: unknown } } | null)?.base?.project_dir;
-  return typeof dir === "string" && existsSync(dir) ? dir : null;
 };
 
 /** フォルダとファイルの実体。リンクはたどるので、名前が違っても同じ物は同じ値になる */
@@ -312,20 +303,25 @@ const startRevision = (film: string, given: ReviseOrder, sha: string, finished: 
     const home = removals.length ? typescriptHome(dir) : root;
     const browser = findBrowser();
     if (removals.length && !(home && browser && existsSync(join(root, "node_modules/.bin/remotion")))) return fail("requirement_missing", "場面を外すには、絵を描く部品とブラウザが要る。このフォルダで pnpm install をし、FILM_BROWSER を渡して、もう一度始める");
+    /** 作ってよい声は元の設計図で決める。直した設計図で決めると、文を移すだけで作り直せる */
+    const locked = readJson<Design>(paths(film, dir).design)
+      .scenes.filter((s) => !pointed.includes(s.scene_id))
+      .flatMap((s) => s.lines.map((l) => l.line_id));
+    const started = { pointed, locked };
     setAsideOthers(sha);
     if ([src, voice, images].some((d) => filesIn(d).length)) setAside(film, sha, true);
     /** 声の道具は注文を読まずにこれを見る。写す途中で止まっても、指していない場面の声は作り直せない */
     mkdirSync(src, { recursive: true });
-    writeAtomic(progress, { job: { pointed } });
+    writeAtomic(progress, { job: started });
     copyBase(film, dir);
     if (inputsOf(film) !== readOr<Made>(paths(film, dir).made)?.inputs) return fail("order_invalid", "写した物が、元の動画を書き出した時の物と違う", "base.project_dir");
-    carry(film, dir, pointed);
+    carry(film, dir, started);
     try {
       removeScenes(film, removals, home as string, browser as string);
     } catch (e) {
       return fail("internal", (e as Error).message);
     }
-    record(film, "job", { at: new Date().toISOString(), sha, pointed });
+    record(film, "job", { at: new Date().toISOString(), sha, ...started });
   }
   tryStatus(film);
   const scenes = readOr<Design>(design)?.scenes ?? [];

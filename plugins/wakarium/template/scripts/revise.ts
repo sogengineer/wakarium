@@ -42,13 +42,13 @@ export const copyBase = (film: string, dir: string) => {
 const write = (path: string, value: unknown) => writeWhole(path, `${JSON.stringify(value, null, 2)}\n`);
 
 /** 引き継ぐ記録は、確かめた中身の値を持つので、直して変われば手順がやり直しを求める。題とコマは引き継がない */
-export const carry = (film: string, dir: string, pointed: number[]) => {
+export const carry = (film: string, dir: string, job: Progress["job"]) => {
   const { src, decisions, progress } = paths(film);
   const from = paths(film, dir).progress;
   const said: Progress = existsSync(from) ? readJson<Progress>(from) : {};
   write(decisions, []);
   write(join(src, "differences.json"), []);
-  write(progress, { job: { pointed }, ...Object.fromEntries(CARRIED.flatMap((k) => (said[k] ? [[k, { ...said[k], order: orderSha() }]] : []))) });
+  write(progress, { job, ...Object.fromEntries(CARRIED.flatMap((k) => (said[k] ? [[k, { ...said[k], order: orderSha() }]] : []))) });
 };
 
 const without = (plan: Design, id: number, seconds: number) => {

@@ -228,6 +228,12 @@ export const orderChanged = () => {
   return text !== null && (!path || !existsSync(path) || readFileSync(path, "utf8") !== text);
 };
 
+/** 直しの元の場所。注文の形が違っても、書かれていて在れば返す */
+export const baseDir = () => {
+  const dir = (parseOrder(orderText() ?? "").given as { base?: { project_dir?: unknown } } | null)?.base?.project_dir;
+  return typeof dir === "string" && existsSync(dir) ? dir : null;
+};
+
 export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => {
   try {
     const given: unknown = JSON.parse(text);

@@ -225,6 +225,18 @@ test("共有の部品が外へ出す名前と値の対応を入れ替えると�
   );
 });
 
+test("部品の名前をまとめて読み込んでも、名前と値の対応を入れ替えると、使う場面が変わったと言う", { skip }, () => {
+  const swapped = copied((base) => {
+    put(base, "src/films/demo/colors.ts", 'const x = "red";\nconst y = "blue";\nexport { x as A, y as B };\n');
+    edit(base, FIGURES, 'import { Badge, LABEL } from "./bits";', 'import { Badge, LABEL } from "./bits";\nimport * as colors from "./colors";');
+    edit(base, FIGURES, "<div>五の絵</div>", "<div style={{ color: colors.A }}>五の絵</div>");
+  });
+  assert.deepEqual(
+    differs((base) => edit(base, "src/films/demo/colors.ts", "x as A, y as B", "y as A, x as B"), swapped),
+    [5],
+  );
+});
+
 test("1つの const に並べた部品は、直した部品を使う場面だけが変わったと言う", { skip }, () => {
   const together = copied((base) => edit(base, FIGURES, "const One: FC = () => <div>一の絵</div>;", "const One: FC = () => <div>一の絵</div>,\n  Six: FC = () => <div>六の絵</div>;"));
   edit(together, FIGURES, "5: Five };", "5: Six };");

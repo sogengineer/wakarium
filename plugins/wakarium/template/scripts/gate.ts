@@ -263,16 +263,18 @@ export const changedSince = (film: string, dir: string, fixes: Fix[], base = roo
   return { ...found, changed: [...new Set([...found.changed, ...(seen?.changed ?? [])])].sort((a, b) => a - b), still: seen?.still ?? [] };
 };
 
-export const checkKept = (film: string, base = root) => {
+/** from は、元を読む場所。書き出しは固めた写しを渡し、途中の書き換えを混ぜない */
+export const checkKept = (film: string, base = root, from = readOrder()?.revise?.project_dir) => {
   const order = readOrder();
   if (!order?.revise) return null;
   const { project_dir: dir, fixes } = order.revise;
-  const from = paths(film, dir);
+  const original = from as string;
+  const there = paths(film, original);
   if (!sameAsMade(film, dir)) return "直しの元の設計図か声か絵か部品の版が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
-  if (voiceKey(readJson<Design>(paths(film, base).design).meta.voice) !== voiceKey(readJson<Design>(from.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
+  if (voiceKey(readJson<Design>(paths(film, base).design).meta.voice) !== voiceKey(readJson<Design>(there.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
   /** 描画は、元も直した物もこの作業フォルダの設定で描くので、違いは絵の比較に出ない */
   if (partsOf(root) !== partsOf(dir)) return "描く部品の版か描画の設定が、元の動画と違う\n次: package.json・pnpm-lock.yaml・remotion.config.ts・tsconfig.json を元のとおりに戻す";
-  const found = changedSince(film, dir, fixes, base);
+  const found = changedSince(film, original, fixes, base);
   if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";
   if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
   const list = join(paths(film).src, "differences.json");

@@ -6,7 +6,7 @@ import type { Design } from "./design.ts";
 import { paths, readJson, root, scenesOf } from "./film.ts";
 import { fileSha, readProgress } from "./gate.ts";
 import { DEFAULT_SPEED, type Decision, delegated, type Order } from "./order.ts";
-import { compared, sceneShas } from "./scene-sha.ts";
+import { sceneShas } from "./scene-sha.ts";
 
 /** 道具が確かめられないことは、毎回そのまま伝える */
 const ALWAYS_UNCHECKED = ["声の聞こえ方（アクセント・間・音量・自然さ）", "必ず入れること・伝えたいこと・具体例・ほかの注文が、意味として言えているか", "事実の表が、材料のとおりか", "絵が声と合っているか（機械は、はみ出しと重なりだけを見る）"];
@@ -62,7 +62,8 @@ export const madeResult = (film: string, order: Order, seconds: number, run: (cm
     decisions,
     differences: list("differences.json"),
     scenes,
-    ...(revised ? { changed_scenes: compared(film, revised.project_dir, revised.fixes, from)?.changed ?? null } : {}),
+    /** 指していない場面が変われば checkKept が先に止める。ここで元を読み直すと、その照らしと食い違う */
+    ...(revised ? { changed_scenes: [] } : {}),
     unchecked: [...ALWAYS_UNCHECKED, ...(revised ? [REVISED_UNCHECKED] : []), ...(unread.length ? [`場面${unread.join("・")}は、中身が前と同じかを見比べる値を作れなかった`] : []), ...list<string>("unchecked.json")],
     error: null,
   };

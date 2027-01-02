@@ -259,7 +259,7 @@ const collector = (ts: Ts, base: string, modules: Map<string, Module>) => {
     reach(m);
     for (const node of m.source.statements) if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) visit(m, node);
     for (const name of m.imported.keys()) use(m, name);
-    for (const from of m.exported.values()) if (typeof from === "object" && "spec" in from) follow(m, from);
+    for (const name of m.exported.keys()) take(m, name);
     for (const spec of m.stars) whole(load(target(m.file, spec)));
   };
   /** 位置は並べるのにだけ使う。値に入れると、前の定義の字数が変わっただけで、後ろの場面が変わる */

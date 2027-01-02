@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
@@ -45,6 +45,12 @@ export const paths = (film: string, base = root) => {
     poster: join(base, "out", `${film}.jpg`),
     made: join(base, "out", `${film}.json`),
   };
+};
+
+/** リンクをたどった実体で、path が dir と同じか中にあるかを見る */
+export const within = (dir: string, path: string) => {
+  const to = relative(realpathSync(dir), realpathSync(path));
+  return !to.startsWith("..") && !isAbsolute(to);
 };
 
 /** 書きかけで道具が止まると、始め直しが読めないので、別名で書いて改名する。点の名は filesIn が数えない */

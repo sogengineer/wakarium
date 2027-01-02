@@ -65,6 +65,8 @@ const run = (cmd: string, args: string[]) => {
 const revised = order?.revise;
 const source = revised ? frozen(film, root, "now") : root;
 if (revised && inputsOf(film, source) !== inputs) stop("書き出している間に中身が変わった。もう一度流す", 1);
+/** 元も1度だけ写して固める。元を読み直すと、途中の書き換えで照らしと結果が食い違う */
+const original = revised ? frozen(film, revised.project_dir, "base") : null;
 /** 直しは、見比べる絵と同じ条件で書き出す */
 const how = revised ? conditions(source, browser) : ["--log=error", `--browser-executable=${browser}`];
 
@@ -134,8 +136,8 @@ if (!checks.every(([, ok]) => ok)) {
   );
 }
 /** 直しは、結果を書く直前に、指していない場面が元のままかを、書き出した絵でも比べる */
-if (revised) {
-  const old = draw(film, frozen(film, revised.project_dir, "base"), browser);
+if (original && revised) {
+  const old = draw(film, original, browser);
   const now = draw(film, source, browser);
   const pointed = pointedBy(
     revised.fixes,
@@ -149,7 +151,7 @@ const unchanged = () => {
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 };
 if (!revised) unchanged();
-const moved = revised ? checkKept(film, source) : null;
+const moved = original ? checkKept(film, source, original) : null;
 if (moved) {
   for (const f of [out, poster]) rmSync(f, { force: true });
   stop(moved, 1, "check_failed");
