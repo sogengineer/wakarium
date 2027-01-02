@@ -3,11 +3,11 @@
  * 頼む側は、エージェントを起こす前に node order.ts check <order.json> を流せる。
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { secondsOf } from "./beats.ts";
 import { type Design, type Draft, mentions } from "./design.ts";
 import { type EngineDown, engineAt, type ListedVoice } from "./engine.ts";
-import { isMain, paths, root, stop } from "./film.ts";
+import { isMain, paths, root, stop, within } from "./film.ts";
 import { fileSha, shaOf } from "./gate.ts";
 import { ROLES, TITLE } from "./rules.ts";
 import { titleFaults } from "./speakable.ts";
@@ -232,6 +232,12 @@ export const orderChanged = () => {
 export const baseDir = () => {
   const dir = (parseOrder(orderText() ?? "").given as { base?: { project_dir?: unknown } } | null)?.base?.project_dir;
   return typeof dir === "string" && existsSync(dir) ? dir : null;
+};
+
+/** 直しの元は読むだけ。書き出し先を引数で取る道具は、書く前にここを通す */
+export const refuseBaseWrite = (path: string) => {
+  const dir = baseDir();
+  if (dir !== null && (within(dir, dirname(resolve(path))) || (existsSync(path) && within(dir, path)))) stop(`止めた: 直しの元の作業フォルダには書かない: ${path}\n次: この作業フォルダの中のファイルを指す`);
 };
 
 export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => {

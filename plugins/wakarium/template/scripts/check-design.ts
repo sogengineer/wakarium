@@ -5,7 +5,7 @@ import { SCENE_SEC } from "../src/parts/timeline.ts";
 import { paceOf, secondsOf } from "./beats.ts";
 import { type Draft, type DraftImage, type DraftScene, forgotten, unsettled } from "./design.ts";
 import { writeWhole } from "./film.ts";
-import { against, type Difference, type Order, readOrder } from "./order.ts";
+import { against, type Difference, type Order, readOrder, refuseBaseWrite } from "./order.ts";
 import { CAPTION_CHARS, CLOSING_SCENES, CREDIT_CHARS, ELEMENTS, GENERIC_WORDS, GUESS, HEADLINE_CHARS, KEY_POINTS, LONGEST_SEC, ORDERED_SCENE_AIM, PRIVATE, ROLES, SCENE_CHARS, SCENE_LINES, SUBTEXT_CHARS, TERMS, TITLE, UNLINKED_SCENES } from "./rules.ts";
 import { numberFault, RUBY, spokenFaults, unclear, WHICH } from "./speakable.ts";
 
@@ -50,6 +50,7 @@ const removable = new Set(order?.revise?.fixes.filter((f) => f.how === "remove")
 const follows = (id: number, before?: number) => (baseIds ? baseIds.indexOf(id) > (before === undefined ? -1 : baseIds.indexOf(before)) : id === (before ?? 0) + 1);
 
 const fill = (path: string, d: Checked) => {
+  refuseBaseWrite(path);
   /** 声と速さは、job.ts start が台本の前に測る。注文があるときは、それで秒を数える */
   const measured = order && beside(path, "voice.json");
   if (measured) d.meta.voice = JSON.parse(measured);

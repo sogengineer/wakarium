@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { Design, Line } from "../template/scripts/design.ts";
+import { refuseBaseWrite } from "../template/scripts/order.ts";
 
 const USAGE = `使い方:
   node narration.ts take    <設計図> <原稿>          声の文だけを、推敲に渡す形で書き出す（題の場面は除く）
@@ -13,7 +14,10 @@ const stop: (why: string, code?: number) => never = (why, code = 2) => {
 const [act, designPath, path, polishedPath] = process.argv.slice(2);
 if (!["take", "compare", "put"].includes(act) || !path || (act !== "take" && !polishedPath)) stop(USAGE);
 const read = <T>(from: string): T => JSON.parse(readFileSync(from, "utf8"));
-const write = (to: string, value: unknown) => writeFileSync(to, `${JSON.stringify(value, null, 2)}\n`);
+const write = (to: string, value: unknown) => {
+  refuseBaseWrite(to);
+  writeFileSync(to, `${JSON.stringify(value, null, 2)}\n`);
+};
 
 const d = read<Design>(designPath);
 const lines = d.scenes.filter((s) => s.role !== "title").flatMap((s) => s.lines.map((line) => ({ s, line })));

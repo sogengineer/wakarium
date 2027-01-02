@@ -6,6 +6,7 @@ import { beats, paceOf } from "../template/scripts/beats.ts";
 import type { Design, Manifest, ManifestLine, Progress, SpokenVoice } from "../template/scripts/design.ts";
 import { DEFAULT_URL, EngineDown, engineAt, RATE, SAMPLE_TEXT, wavSeconds } from "../template/scripts/engine.ts";
 import { paths, writeWhole } from "../template/scripts/film.ts";
+import { refuseBaseWrite } from "../template/scripts/order.ts";
 import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
@@ -89,6 +90,7 @@ const sample = async () => {
   if (!opt.speaker || !opt.out) stop(USAGE);
   const found = (await engine.voices()).find((v) => v.speaker === opt.speaker);
   if (!found) stop(`声の番号 ${opt.speaker} は、エンジンの一覧に無い`, 2, "voice_unavailable");
+  refuseBaseWrite(opt.out);
   const { wav } = await say(SAMPLE_TEXT, { speaker: found.speaker, speed });
   writeFileSync(opt.out, wav);
   console.log(JSON.stringify({ ok: true, file: opt.out, seconds: Number(wavSeconds(wav).toFixed(2)), text: SAMPLE_TEXT, speaker: found.speaker, name: found.name, speed, engine: await engine.name() }));
@@ -101,6 +103,7 @@ const tryVoices = async () => {
     .find((l) => l.line_id === opt.line);
   if (!line) stop(`${opt.line} は設計図に無い`);
   const name = await engine.name();
+  refuseBaseWrite(opt.out);
   mkdirSync(opt.out, { recursive: true });
   for (const speaker of opt.speaker.split(",")) {
     const voice = { speaker, speed, engine: name };
@@ -126,6 +129,7 @@ const pace = async () => {
   if (!existsSync(`${opt.picked}.json`)) stop(`${opt.picked} は、try が作った声でない`);
   const voice: SpokenVoice = JSON.parse(readFileSync(`${opt.picked}.json`, "utf8"));
   pointedScenes(opt.design);
+  refuseBaseWrite(opt.design);
   await sameEngine(voice);
   const d = readDesign(opt.design);
   const longest = d.scenes
@@ -227,7 +231,8 @@ const make = async () => {
       if (made[at]) continue;
       const l = lines[at];
       const { wav, kana } = voice ? await say(l.speech, voice) : { wav: silence(beats(l.speech) / paceOf(plan)), kana: null };
-      const file = `${l.line_id}.wav`;
+      /** 直しでは中身から名を作る。文の番号から作ると、書き方しだいで別の文の声に上書きする */
+      const file = `${pointed ? fingerprint(wav) : l.line_id}.wav`;
       writeWhole(join(out, file), wav);
       made[at] = { line_id: l.line_id, file, duration_sec: Number(wavSeconds(wav).toFixed(3)), caption: l.caption, speech: l.speech, kana, voice, sha: fingerprint(wav) };
     }

@@ -464,10 +464,8 @@ test("指した場面だけを直して外し、ほかの場面の番号・声�
     );
     const was = new Map(wavs(first));
     assert.deepEqual(
-      wavs(project)
-        .filter(([f, value]) => was.get(f) !== value)
-        .map(([f]) => f),
-      ["s05-1.wav"],
+      wavs(project).filter(([f, value]) => was.get(f) !== value),
+      [[`${json(paths(film, project).manifest).lines.find((l) => l.line_id === "s05-1").sha}.wav`, sha256(join(paths(film, project).voice, json(paths(film, project).manifest).lines.find((l) => l.line_id === "s05-1").file))]],
     );
     assert.deepEqual(contents(first), before);
 
@@ -1041,4 +1039,34 @@ test("指していない場面の文を指した場面へ移して読みを変�
       assert.equal(calls(asked), 0);
       assert.deepEqual(wavs(project), before);
     });
+  }));
+
+test("文の番号の書き方が違っても、直しで作る声は、ほかの文の声に上書きしない", () =>
+  engine(async (url) => {
+    const project = await newProject("collide");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const before = wavs(project);
+      change(paths(film, project).design, (d) => Object.assign(sceneOf(d, 5).lines[0], { line_id: "./s06-1", speech: "別の読み" }));
+      const told = await voice(project, url);
+      assert.match(told.out, /声の合計/, told.out);
+      const now = new Map(wavs(project));
+      for (const [file, value] of before) assert.equal(now.get(file), value, file);
+    });
+  }));
+
+test("直しの注文を渡している間は、元の作業フォルダのファイルを引数に指しても書かない", () =>
+  engine(async (url) => {
+    const project = await newProject("aimed");
+    give();
+    const before = contents(first);
+    const source = paths(film, first);
+    await within(envFor(project, url), async () => {
+      for (const told of [await node(join(project, "scripts/check-design.ts"), "--fill", source.design), await run("viewer-copy.ts", paths(film, second).design, source.design), await run("voice.ts", "sample", "--url", url, "--speaker", "7", "--out", join(source.voice, "s02-1.wav"))]) {
+        assert.notEqual(told.code, 0, told.out);
+        assert.match(told.out, /直しの元の作業フォルダには書かない/);
+      }
+    });
+    assert.deepEqual(contents(first), before);
   }));
