@@ -41,7 +41,9 @@ const inside = (dir: string, path: string) => !relative(dir, path).startsWith(".
 /** この動画の絵を作るコード。ほかの動画のフォルダは除く */
 const codeOf = (film: string, base = root) => filesIn(join(base, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film, base).src, f) || !inside(filmsIn(base), f)));
 /** コードが相対の場所で読み込む物を、[読む側, 読まれる側] で並べる */
-export const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
+/** 読み込みの書き方でなく引用符の中の相対の場所を全部拾う。間にコメントを挟んでも落ちない */
+const RELATIVE = /(?:from|import|require)\s*\(?\s*["'](\.\.?)["']|(["'`])(\.\.?\/[^"'`\n]*)\2/g;
+export const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(RELATIVE)].map((m) => [f, resolve(dirname(f), m[1] ?? m[3])]));
 
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
 export const inputsOf = (film: string, base = root) => {

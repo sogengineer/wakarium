@@ -8,7 +8,7 @@ import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
 import { checkKept, inputsOf, record as keep, notesOf, orderSha, partsOf, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
-import { draw, frozen, movedScenes } from "./pictures.ts";
+import { conditions, draw, frozen, movedScenes } from "./pictures.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
 import { pointedBy } from "./scene-sha.ts";
@@ -65,12 +65,12 @@ const run = (cmd: string, args: string[]) => {
 const revised = order?.revise;
 const source = revised ? frozen(film, root, "now") : root;
 if (revised && inputsOf(film, source) !== inputs) stop("書き出している間に中身が変わった。もう一度流す", 1);
-/** 直しは1ページで順に書き出す。分けて書き出すと、共有の値の書き換わり方が見比べる絵と違う */
-const fromCopy = revised ? [`--public-dir=${join(source, "public")}`, "--bundle-cache=false", "--concurrency=1"] : [];
+/** 直しは、見比べる絵と同じ条件で書き出す */
+const how = revised ? conditions(source, browser) : ["--log=error", `--browser-executable=${browser}`];
 
 /** ここから MP4 を作り直すので、前の made を消す。残すと、途中で強制終了された後に読まれる */
 if (order) rmSync(RESULT, { force: true });
-run(join(root, "node_modules/.bin/remotion"), ["render", paths(film, source).entry, "Film", raw, ...fromCopy, "--log=error", `--browser-executable=${browser}`]);
+run(join(root, "node_modules/.bin/remotion"), ["render", paths(film, source).entry, "Film", raw, ...how]);
 
 const goal = "I=-16:TP=-1.5:LRA=11";
 // biome-ignore lint/style/noNonNullAssertion: ffmpeg が成功すれば、測った値の JSON は必ず出る

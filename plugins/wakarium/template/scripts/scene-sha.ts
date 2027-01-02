@@ -44,7 +44,9 @@ const cssOrder = (starts: string[], base: string) => {
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
-    for (const [, spec] of textOf(file).matchAll(/(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g)) {
+    for (const [, spec] of textOf(file)
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .matchAll(/(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g)) {
       const next = spec.startsWith(".") ? resolved(file, spec) : undefined;
       if (next) visit(next);
       else if (spec.endsWith(".css")) order.push(spec);

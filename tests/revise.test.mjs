@@ -577,6 +577,13 @@ test("指していない場面の声は、指定しても作り直さず、指�
       assert.notEqual(astray.code, 0);
       assert.match(astray.out, /直しの声の出し先が、この作業フォルダの物でない/);
       assert.equal(calls(asked), 0);
+      /** 設計図と出し先を両方とも元に取り違えても同じ */
+      for (const more of [["--silent"], []]) {
+        const both = await run("voice.ts", "make", "--url", url, "--design", source.design, "--out", source.voice, ...more);
+        assert.notEqual(both.code, 0, both.out);
+        assert.match(both.out, /この直しの注文で始めた物でない/);
+      }
+      assert.equal(calls(asked), 0);
       assert.deepEqual(contents(first), base);
     });
   }));
@@ -759,7 +766,8 @@ test("直しの途中で注文が読めなくなっても、指していない�
       const before = wavs(project);
       rmSync(orderPath);
       const made = await voice(project, url);
-      assert.equal(made.code, 0, made.out);
+      assert.notEqual(made.code, 0, made.out);
+      assert.match(made.out, /注文のファイルが無い/);
       assert.equal(calls(asked), 0);
       assert.deepEqual(wavs(project), before);
     });
@@ -869,5 +877,61 @@ test("結果の画像を切り出す間に絵のコードが変わったら、MP
       assert.match(out, /書き出している間に中身が変わった/);
       assert.ok(!existsSync(paths(film, project).mp4));
       assert.equal(json(join(project, "result.json")).outcome, "failed");
+    });
+  }));
+
+test("直しの MP4 と見比べる絵は、同じ条件で描く。倍率が違うと、部品の描き分けで変化が隠れる", () =>
+  engine(async (url) => {
+    const project = await newProject("conditions");
+    give();
+    const log = join(work, "render-args.txt");
+    await within({ ...envFor(project, url), FAKE_ARGS: log }, async () => {
+      await begin(project);
+      await reread(project, url);
+      rmSync(log, { force: true });
+      await finish(project);
+    });
+    const runs = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).slice(4));
+    const shared = (args) => args.filter((a) => !/^--(sequence|image-format=|public-dir=)/.test(a));
+    const [mp4, ...drawn] = [...runs.filter((a) => !a.includes("--sequence")), ...runs.filter((a) => a.includes("--sequence"))];
+    assert.equal(drawn.length, 4);
+    for (const args of drawn) assert.deepEqual(shared(args), shared(mp4));
+  }));
+
+test("指した場面の道しるべの残りが次の場面の初めに重なっても、次の場面が変わったとは言わない", () =>
+  engine(async (url) => {
+    const project = await newProject("lingering");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      await reread(project, url);
+      extra.env = { ...extra.env, FAKE_LATER: "6:20" };
+      await finish(project);
+    });
+    assert.equal(json(join(project, "result.json")).outcome, "made");
+  }));
+
+test("読み込み先の前にコメントを挟んでも、読み込む物に数える", () => {
+  const file = join(work, "commented.tsx");
+  put(file, 'import data from /* 座標 */ "./commented.json";\nexport const at = data;\n');
+  assert.deepEqual(
+    gate.importsIn([file]).map(([, to]) => to),
+    [join(work, "commented.json")],
+  );
+});
+
+test("題の場面の言い方を頼まれて題を残したら、理由を differences に書けば題を認める", () =>
+  engine(async (url) => {
+    const project = await newProject("kept-title");
+    give((o) => (o.fixes = [{ scene_id: 1, how: "wording", note: null }]));
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const { src } = paths(film, project);
+      put(join(src, "differences.json"), [{ field: "fixes.1.wording", ref: 1, asked: "題の言い方", did: "直さなかった", why: "架空の理由" }]);
+      await ok(project, "title.ts", film);
+      await ok(project, "step.ts", film, "approve", "title", "--order");
     });
   }));

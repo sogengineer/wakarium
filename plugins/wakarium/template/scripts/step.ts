@@ -4,7 +4,7 @@ import { engineAt } from "./engine.ts";
 import { paths, readJson, stop } from "./film.ts";
 import { imagesOf, inputsOf, list, narrationOf, orderSha, readingsOf, readProgress, record, shaOf, storyOf, titleText, voiceKey } from "./gate.ts";
 import { hold, writeStatus } from "./job.ts";
-import { DEFAULT_SPEED, type Decision, orderedVoice, readOrder } from "./order.ts";
+import { DEFAULT_SPEED, type Decision, delegated, orderedVoice, readOrder } from "./order.ts";
 
 const USAGE = `使い方:
   node scripts/step.ts <動画の名前>                              どこまで済み、次に何が足りないか
@@ -44,10 +44,13 @@ const decided = (field: string, value: string) => {
 let granted: { name?: string; license?: string | null } = {};
 const GRANTS: Record<string, () => string | Promise<string>> = {
   title: () => {
+    need(order, "注文が渡されていない（環境変数 WAKARIUM_ORDER）");
     const now = plan().meta.title;
-    if (!order || order.title === null) return decided("title", now);
-    need(order.title === now, `題「${now}」が、注文の題「${order.title}」と違う`);
-    return `注文の題: ${order.title}`;
+    /** 理由を求めるかは、注文との照らしと同じ判定にする。直しで題を残せば、理由は要らない */
+    if (delegated(order, plan()).includes("title")) return decided("title", now);
+    const want = order.title ?? order.revise?.used_title;
+    need(want === now, `題「${now}」が、注文の題「${want}」と違う`);
+    return `注文の題: ${want}`;
   },
   images: () => stop("記録しない: 注文で作るときは、画像を取りに行かない。images から外し、札か図で代える"),
   voice: async () => {

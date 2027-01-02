@@ -125,6 +125,7 @@ const pace = async () => {
   if (!opt.design || !opt.picked) stop(USAGE);
   if (!existsSync(`${opt.picked}.json`)) stop(`${opt.picked} は、try が作った声でない`);
   const voice: SpokenVoice = JSON.parse(readFileSync(`${opt.picked}.json`, "utf8"));
+  pointedScenes(opt.design);
   await sameEngine(voice);
   const d = readDesign(opt.design);
   const longest = d.scenes
@@ -155,13 +156,29 @@ const readings = () => {
   console.log(`読みが分かれる字のある文 ${doubtful}つ。違っていたら speech をかなで書き、check-design.ts --fill の後に make --only で作り直す`);
 };
 
-/** 直しで声を作ってよい場面。job.ts start の記録だけを見る。注文は、読めないことも渡されないこともある */
+const kindOf = (text: string) => {
+  try {
+    return (JSON.parse(text) as { kind?: unknown }).kind;
+  } catch {
+    return null;
+  }
+};
+/** 直しの注文があるときは、その注文で直しを始めたフォルダにだけ書く。ほかは元の動画かもしれない */
+const ordered = (job: Progress["job"]) => {
+  const path = process.env.WAKARIUM_ORDER;
+  if (!path) return;
+  if (!existsSync(path)) stop(`止めた: 注文のファイルが無い: ${path}`);
+  const text = readFileSync(path, "utf8");
+  if (kindOf(text) !== "new" && job?.sha !== createHash("sha256").update(text).digest("hex")) stop("止めた: この作業フォルダは、この直しの注文で始めた物でない\n次: 直しを始めた作業フォルダの設計図と声を指す。まだなら node scripts/job.ts start");
+};
+
+/** 直しで声を作ってよい場面。job.ts start の記録を見る。注文が渡されないことがある */
 const pointedScenes = (design: string) => {
   const progress = join(dirname(design), "progress.json");
-  if (!existsSync(progress)) return null;
-  const { job } = JSON.parse(readFileSync(progress, "utf8")) as Progress;
+  const { job } = existsSync(progress) ? (JSON.parse(readFileSync(progress, "utf8")) as Progress) : ({} as Progress);
+  if (job?.pointed && !job.sha) stop("止めた: 直しの始めの手順が終わっていない\n次: node scripts/job.ts start からやり直す");
+  ordered(job);
   if (!job?.pointed) return null;
-  if (!job.sha) stop("止めた: 直しの始めの手順が終わっていない\n次: node scripts/job.ts start からやり直す");
   return new Set(job.pointed);
 };
 

@@ -34,7 +34,7 @@ writeFileSync(
     2,
   )}\n`,
 );
-const sample = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "voice.ts"), "make", "--silent", "--design", join(to, "src/films/sample/design.json"), "--out", join(to, "public/voice/sample")], { encoding: "utf8" });
+const sample = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "voice.ts"), "make", "--silent", "--design", join(to, "src/films/sample/design.json"), "--out", join(to, "public/voice/sample")], { encoding: "utf8", env: { ...process.env, WAKARIUM_ORDER: "" } });
 if (sample.status !== 0) {
   console.error(`見本の無音の声を作れない\n${sample.stderr}`);
   process.exit(1);

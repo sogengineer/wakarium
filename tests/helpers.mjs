@@ -113,7 +113,7 @@ export const fakeRenderer = (project) => {
   /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
   if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
-  /** --sequence では、場面とコマの番号だけを、本番の分と単独の分の2回書く。FAKE_PAINT の「場面:コマ」は直した側の両方、FAKE_LATER は本番の分だけを違う絵にする */
+  /** --sequence では、場面とコマの番号だけを書く。本番の分と単独の分は別に呼ばれる。FAKE_PAINT の「場面:コマ」は直した側の両方、FAKE_LATER は本番の分だけを違う絵にする */
   tool(
     join(lib, ".bin/remotion"),
     `const fs = process.getBuiltinModule("fs");
@@ -122,7 +122,8 @@ const args = process.argv.slice(2);
 const [, entry, , out] = args;
 const draw = async () => {
   const base = dirname(dirname(entry));
-  const film = basename(entry, ".tsx").replace(/\\.compare$/, "");
+  const film = basename(entry, ".tsx").replace(/\\.alone$/, "");
+  const alone = entry.endsWith(".alone.tsx");
   const read = (path) => JSON.parse(fs.readFileSync(join(base, path), "utf8"));
   const { timeline } = await import(join(base, "src/parts/timeline.ts"));
   const original = base.endsWith(join(".film", "base"));
@@ -133,14 +134,13 @@ const draw = async () => {
   if (original && process.env.FAKE_DURING) fs.copyFileSync(...process.env.FAKE_DURING.split("\\n"));
   fs.mkdirSync(out, { recursive: true });
   const scenes = timeline(read("src/films/" + film + "/design.json"), read("public/voice/" + film + "/manifest.json"), 30);
-  const total = scenes.reduce((sum, s) => sum + s.length, 0);
-  for (const pass of [0, 1])
-    for (const s of scenes)
-      for (let k = 0; k < s.length; k++) {
-        const differs = painted.includes(s.id + ":" + k) || (pass === 0 && later.includes(s.id + ":" + k));
-        fs.writeFileSync(join(out, "element-" + String(pass * total + s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock && k < 14 ? "@" + s.from : "") + (differs ? " painted" : ""));
-      }
+  for (const s of scenes)
+    for (let k = 0; k < s.length; k++) {
+      const differs = painted.includes(s.id + ":" + k) || (!alone && later.includes(s.id + ":" + k));
+      fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock && k < 14 ? "@" + s.from : "") + (differs ? " painted" : ""));
+    }
 };
+if (process.env.FAKE_ARGS) fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(args) + "\\n");
 if (args.includes("--sequence")) draw();
 else fs.writeFileSync(out, "raw");`,
   );
