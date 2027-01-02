@@ -1,7 +1,8 @@
 /** 場面ごとの、中身が前と同じかを見比べる値。inputsOf は1本で1つの値で、変わった場面を言えないので別に作る */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TimedScene } from "../src/parts/timeline.ts";
+import { FPS, type TimedScene, timeline } from "../src/parts/timeline.ts";
+import type { Design, Manifest } from "./design.ts";
 import { paths } from "./film.ts";
 import { sha } from "./gate.ts";
 import type { Fix } from "./order.ts";
@@ -20,11 +21,30 @@ const shown = (film: string, base: string, { titleLines, length, lines, headline
   };
 };
 
-/** 絵と道しるべは、書き方を読まず、場面を単独で描いたコマから取る */
-export const sceneShas = (film: string, base: string, { scenes, alone }: Alone) => new Map(scenes.map((s) => [s.id, sha(JSON.stringify([shown(film, base, s), alone.slice(s.from, s.from + s.length)]))]));
+/** 絵と道しるべと音は、書き方を読まず、書き出した物から取る */
+export const sceneShas = (film: string, base: string, { scenes, alone, sound }: Alone) => new Map(scenes.map((s, i) => [s.id, sha(JSON.stringify([shown(film, base, s), alone.slice(s.from, s.from + s.length), sound[i]]))]));
 
 /** 外すと頼まれて残った場面は、指していない場面と同じで、変えてはいけない */
 export const pointedBy = (fixes: Fix[], left: number[]) => new Set(fixes.filter((f) => f.how !== "remove" || !left.includes(f.scene_id)).map((f) => f.scene_id));
+
+/** 絵を描けない所で止まっても、設計図と声と画像の違いから言える番号は返す */
+export const changedInData = (film: string, before: string, after: string, fixes: Fix[]) => {
+  const read = (base: string) => {
+    const design: Design = JSON.parse(readFileSync(paths(film, base).design, "utf8"));
+    const manifest: Manifest = JSON.parse(readFileSync(paths(film, base).manifest, "utf8"));
+    const dataOf = (scene: Design["scenes"][number]) => {
+      try {
+        return JSON.stringify(shown(film, base, timeline({ ...design, scenes: [scene] }, manifest, FPS)[0]));
+      } catch {
+        return null;
+      }
+    };
+    return new Map(design.scenes.map((s) => [s.scene_id, dataOf(s)]));
+  };
+  const [was, is] = [read(before), read(after)];
+  const pointed = pointedBy(fixes, [...is.keys()]);
+  return [...new Set([...was.keys(), ...is.keys()])].filter((id) => !pointed.has(id) && was.get(id) !== is.get(id)).sort((a, b) => a - b);
+};
 
 /** 元の結果の値は使わず、両方を今の道具とブラウザで描く。描く環境が変わっても、比べられる */
 export const compared = (film: string, before: string, after: string, fixes: Fix[], browser: string) => {

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { FPS, outsideScene, SCENE_SEC, UNCREDITED } from "../src/parts/timeline.ts";
 import { type Design, forgotten, type Made, type Manifest, type MetaVoice, type Progress, type SpokenVoice, unsettled } from "./design.ts";
-import { filesIn, paths, readJson, root, scenesOf, stop, writeEntry, writeWhole } from "./film.ts";
+import { filesIn, paths, readJson, root, scenesOf, sharedIn, stop, writeEntry, writeWhole } from "./film.ts";
 import { against, avoided, badDecisions, badDifferences, badUnchecked, type Decision, type Difference, delegated, type Fix, isRevision, orderText, parseOrder, readOrder } from "./order.ts";
 import { frozen } from "./pictures.ts";
 import { compared } from "./scene-sha.ts";
@@ -293,6 +293,9 @@ export const checkKept = (film: string, drawing = false, base = root, from?: str
   const found = comparedBefore(film, base);
   if (!found) return `いまの中身の絵を、まだ元の動画と比べていない\n次: node scripts/title.ts ${film}`;
   if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
+  /** 前の場面が重なる間は本番の絵を比べられないので、共有の部品は元のままであることを求める */
+  const altered = sharedIn(from ?? dir).filter((f) => !existsSync(join(base, f)) || !readFileSync(join(base, f)).equals(readFileSync(join(from ?? dir, f))));
+  if (altered.length) return `元の動画にあった、場面どうしで共有するファイルが変わった: ${altered.join("、")}\n次: 元のとおりに戻す。変える物は、新しい名前の部品を足して、直す場面だけで使う`;
   const list = join(paths(film).src, "differences.json");
   const said = existsSync(list) ? readJson<Difference[]>(list) : [];
   const out: string[] = [];

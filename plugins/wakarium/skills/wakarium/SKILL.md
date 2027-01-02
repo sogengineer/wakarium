@@ -147,7 +147,7 @@ The order names the finished video (`base.project_dir`, `base.order_id`, `base.d
 | `remove` | Nothing. `job.ts start` has done it |
 
 - Rewriting `visual_spec` alone changes nothing in the film. Change the drawing.
-- Leave every other scene as it is: its text, voice, pictures, drawing and road map entries. Do not change a part that scenes share, or an existing file in `src/parts/`. Add a new part under a new name and use it only in the scene you fix.
+- Leave every other scene as it is: its text, voice, pictures, drawing and road map entries. Do not change a part that scenes share, or an existing file in `src/parts/`; the tool stops when a file the base has outside `src/films/` differs. Add a new part under a new name and use it only in the scene you fix.
 - Do not add, split, join, reorder or renumber scenes. A gap in the numbers left by a removed scene stays.
 - If a `note` asks for another voice, speed or viewer, do not change them. Write it in `differences.json` and say that it needs a new order.
 
@@ -155,7 +155,7 @@ The order names the finished video (`base.project_dir`, `base.order_id`, `base.d
 
 **Records.** Add to `decisions.json` one entry with the field `fixes.<scene number>.<how>` for each fix you made, and one for `title` when you rewrote it. For a fix you did not make, add to `differences.json` instead, with that field and the scene number as `ref`. The tool has already written entries for removed and kept scenes; keep them. The voice and the pictures carry over from the base. `step.ts` says which checks are due again, and the title card needs `approve title --order` again. It stops when a scene outside `fixes` changed or a fix is missing: put the scene back, or make the fix.
 
-`result.json` then has `changed_scenes`, the numbers of the scenes outside `fixes` that changed. It is empty when the video is made. A revision takes much longer: before the title card, the frame check and the render, the tool draws the original and the revised video frame by frame and compares the pictures of the scenes outside `fixes`. `step.ts` only reads the last comparison; when it says the pictures have not been compared yet, run the command it names. Give these commands time.
+`result.json` then has `changed_scenes`, the numbers of the scenes outside `fixes` that changed. It is empty when the video is made. A revision takes much longer: before the title card, the frame check and the render, the tool draws the original and the revised video frame by frame, writes out their sound, and compares the pictures and sound of the scenes outside `fixes`. `step.ts` only reads the last comparison; when it says the pictures have not been compared yet, run the command it names. Give these commands time.
 
 ## Steps
 

@@ -101,6 +101,20 @@ test("土台と道具の型が正しい", { skip: uninstalled }, () => {
   }
 });
 
+/** order.ts は読み込むだけで、直しの元を指す引数を断る。読み込まない道具は、元を書き換えうる */
+const READS_ONLY = new Set(["film.ts", "print-design.ts"]);
+test("引数を受ける道具は、直しの元を指す引数を断る order.ts を読み込む", () => {
+  const order = join(plugin, "template/scripts/order.ts");
+  const reaches = (file, seen = new Set()) => {
+    if (file === order) return true;
+    seen.add(file);
+    return [...read(file).matchAll(/^import (?!type )(?:[^"\n]*from )?"(\.[^"]+\.ts)";/gm)].some(([, to]) => !seen.has(join(dirname(file), to)) && reaches(join(dirname(file), to), seen));
+  };
+  const tools = files.filter((f) => [join(plugin, "template/scripts"), join(plugin, "tools")].includes(dirname(f)) && f.endsWith(".ts") && /process\.argv|parseArgs/.test(read(f)));
+  assert.ok(tools.length > READS_ONLY.size);
+  for (const tool of tools.filter((f) => !READS_ONLY.has(f.split("/").at(-1)))) assert.ok(reaches(tool), `${relative(repo, tool)} に import "…/order.ts" を足す。引数を読むだけで何も書かないなら、READS_ONLY に足す`);
+});
+
 const references = join(plugin, "skills", name, "references");
 const numbersIn = (text) => (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
 /** 上限が無い（Infinity）・下限と同じ、の範囲は、文書では数を1つだけ書く */

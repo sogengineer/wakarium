@@ -234,12 +234,6 @@ export const baseDir = () => {
   return typeof dir === "string" && existsSync(dir) ? dir : null;
 };
 
-/** 直しの元は読むだけ。書き出し先を引数で取る道具は、書く前にここを通す */
-export const refuseBaseWrite = (path: string) => {
-  const dir = baseDir();
-  if (dir !== null && (within(dir, dirname(resolve(path))) || (existsSync(path) && within(dir, path)))) stop(`止めた: 直しの元の作業フォルダには書かない: ${path}\n次: この作業フォルダの中のファイルを指す`);
-};
-
 export const parseOrder = (text: string): { given: unknown; wrong: Fault[] } => {
   try {
     const given: unknown = JSON.parse(text);
@@ -426,6 +420,22 @@ export const check = async (path: string) => {
   }
   return { ok: errors.length === 0, order_id: orderId, errors, voice, title, limits: LIMITS };
 };
+
+/** 直しでは、どの道具にも元の中を指させない。道具ごとに確かめると、足し忘れた出し先から元が書き換わる */
+const refuseBaseArguments = () => {
+  const given = process.env.WAKARIUM_ORDER;
+  const dir = given && existsSync(given) ? baseDir() : null;
+  if (dir === null) return;
+  for (const arg of process.argv.slice(2)) {
+    let there = resolve(arg.replace(/^--[\w-]+=/, ""));
+    while (!existsSync(there)) there = dirname(there);
+    if (!within(dir, there)) continue;
+    const message = `${arg} は、直しの元の作業フォルダの中にある。直しの元の作業フォルダには書かないので、道具の引数に指せない。この作業フォルダか、別の場所を指す`;
+    console.log(JSON.stringify({ ok: false, error: { kind: "order_invalid", field: "base.project_dir", message } }));
+    process.exit(1);
+  }
+};
+refuseBaseArguments();
 
 if (isMain(import.meta.filename)) {
   const [act, path] = process.argv.slice(2);

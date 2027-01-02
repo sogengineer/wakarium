@@ -4,14 +4,16 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Design, Made, Progress } from "./design.ts";
 import { engineAt } from "./engine.ts";
 import { filesIn, isMain, paths, readJson, root, stop, within, writeWhole } from "./film.ts";
 import { comparedBefore, inputsOf, list, RESULT, record, rendered, sameAsMade } from "./gate.ts";
-import { baseDir, baseOf, DEFAULT_SPEED, type Difference, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
+import { baseDir, baseOf, DEFAULT_SPEED, type Difference, type Fix, isRevision, materialFaults, type Order, orderedVoice, orderText, parseOrder, type ReviseOrder, titleTiming } from "./order.ts";
 import { carry, copyBase, removeScenes } from "./revise.ts";
+import { changedInData } from "./scene-sha.ts";
 import { findBrowser } from "./stage.ts";
 
 export const PHASES = ["reading", "script", "voice", "drawing", "rendering"] as const;
@@ -231,14 +233,24 @@ export const writeStatus = (film: string, phase?: (typeof PHASES)[number]) => {
 
 const emptied = { design_sha: null, video: null, title_card: null, used: null, decisions: null, differences: null, scenes: null };
 export const writeResult = (body: Record<string, unknown>) => writeAtomic(RESULT, { version: 1, order_id: orderId(), order_sha: textSha(orderText()), ...body });
-/** 番号はエージェントの申告にせず、道具が描いて比べた結果を読む。いまの中身を比べていなければ null */
+/** いまの中身の絵を比べる前に止まったら、描かずに分かる違いだけを言う。何も分からなければ null */
+const changedIn = (film: string, dir: string, fixes: Fix[]) => {
+  try {
+    const compared = comparedBefore(film)?.changed;
+    if (compared) return compared;
+  } catch {}
+  const told = changedInData(film, dir, root, fixes);
+  return told.length ? told : null;
+};
+
+/** 番号はエージェントの申告にせず、道具が元と今の中身から出す */
 const changedNow = () => {
   const { given, wrong } = parseOrder(orderText() ?? "");
   if (wrong.length || !isRevision(given)) return {};
   try {
     const { found } = baseOf(given);
     const started = found && startedWith(found.film) === textSha(orderText());
-    return { changed_scenes: started ? (comparedBefore(found.film)?.changed ?? null) : null };
+    return { changed_scenes: started ? changedIn(found.film, given.base.project_dir, given.fixes) : null };
   } catch {
     return { changed_scenes: null };
   }
@@ -280,7 +292,11 @@ const checkBase = (film: string, order: ReviseOrder, fail: Fail) => {
   const counting = (base: string) => textOf(join(base, "src/parts/timeline.ts"));
   if (counting(dir) !== counting(root)) no("作った時と秒の数え方が違う。新しい注文にする");
   if (!sameAsMade(film, dir)) no("元の動画を書き出した後に、設計図か声か絵のコードか描画の設定か部品の版が変わっている");
-  const checked = spawnSync(process.execPath, [join(root, "scripts/check-design.ts"), paths(film, dir).design], { encoding: "utf8" });
+  /** 道具の引数には元の中を指せないので、写してから確かめる */
+  const copied = mkdtempSync(join(tmpdir(), "film-base-"));
+  cpSync(paths(film, dir).src, copied, { recursive: true });
+  const checked = spawnSync(process.execPath, [join(root, "scripts/check-design.ts"), join(copied, "design.json")], { encoding: "utf8" });
+  rmSync(copied, { recursive: true, force: true });
   if (checked.status !== 0) no(`元の動画が、今の決まりに合わない。新しい注文にする\n${(checked.stdout + checked.stderr).trim()}`);
 };
 

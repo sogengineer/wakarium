@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { fakeRenderer, run, work } from "./helpers.mjs";
+import { fakeRenderer, run, typescript, work } from "./helpers.mjs";
 
 const project = join(work, "compared");
 await run("new-project.ts", project);
@@ -32,8 +32,8 @@ const MANIFEST = "public/voice/demo/manifest.json";
 const FIGURES = "src/films/demo/figures.tsx";
 const IDS = [1, 2, 3, 4, 5];
 
-/** にせの描画は、共通の部品・S番号の行・道しるべの進みを絵にする */
 const FIGURE_CODE = `${IDS.map((id) => `const S${id}: FC = () => <div>絵${id}番</div>;`).join("\n")}
+export const figures = { ${IDS.map((id) => `${id}: S${id}`).join(", ")} };
 export const roadmap = { labels: ["借りる", "返す"], show: { scene: 2 }, at: { 2: 0, 4: 1 } };
 `;
 
@@ -60,7 +60,10 @@ const differs = (spoil) => {
   return IDS.filter((id) => before.get(id) !== after.get(id));
 };
 
-test("置き場所と、前の場面の声の長さが違っても、ほかの場面を見比べる値は同じ", () => {
+/** 部品を実際に動かして見るので、部品の無い土台では確かめられない */
+const uninstalled = !existsSync(typescript) && "土台の pnpm install をしていない";
+
+test("置き場所と、前の場面の声の長さが違っても、ほかの場面を見比べる値は同じ", { skip: uninstalled }, () => {
   assert.deepEqual(
     differs(() => {}),
     [],
@@ -81,17 +84,19 @@ const OWN = {
   画像の出どころ: [(base) => change(base, DESIGN, (d) => (d.images[0].credit = "別の作者")), [4]],
 };
 
-test("字・声・画像を変えると、その場面を見比べる値だけが変わる", () => {
+test("字・声・画像を変えると、その場面を見比べる値だけが変わる", { skip: uninstalled }, () => {
   for (const [name, [spoil, want]] of Object.entries(OWN)) assert.deepEqual(differs(spoil), want, name);
 });
 
 const DRAWING = {
   場面の部品: [FIGURES, "絵5番", "別の絵", [5]],
-  共有の部品: ["src/parts/Film.tsx", "top: 920", "top: 900", IDS],
-  道しるべ: [FIGURES, "4: 1", "3: 1", [3, 4, 5]],
+  /** 題の場面は字幕を描かない */
+  共有の部品: ["src/parts/Film.tsx", "top: 920", "top: 900", [2, 3, 4, 5]],
+  鳴り方: ["src/parts/Film.tsx", "<Audio src=", "<Audio volume={scene.id === 3 ? 0 : 1} src=", [3]],
+  道しるべ: [FIGURES, "4: 1", "3: 1", [3, 4]],
 };
 
-test("描いた絵が変わると、その絵の場面を見比べる値だけが変わる", () => {
+test("描いた絵か鳴る音が変わると、その場面を見比べる値だけが変わる", { skip: uninstalled }, () => {
   for (const [name, [path, from, to, want]] of Object.entries(DRAWING))
     assert.deepEqual(
       differs((base) => edit(base, path, from, to)),

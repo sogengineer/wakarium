@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, timeline } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
@@ -73,6 +73,12 @@ export const filesIn = (dir: string) =>
         .map((e) => join(e.parentPath, e.name))
         .sort()
     : [];
+
+/** 場面どうしで共有するファイル。src/films の外の全部を、base からの相対で並べる */
+export const sharedIn = (base: string) =>
+  filesIn(join(base, "src"))
+    .filter((f) => relative(join(base, "src"), f).split(sep)[0] !== "films")
+    .map((f) => relative(base, f));
 
 export const scenesOf = (film: string, base = root) => timeline(readJson<Design>(paths(film, base).design), readJson<Manifest>(paths(film, base).manifest), FPS);
 

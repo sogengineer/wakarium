@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Draft, DraftScene } from "../template/scripts/design.ts";
-import { refuseBaseWrite } from "../template/scripts/order.ts";
+/** 読み込むだけで、直しの元を指す引数を断る */
+import "../template/scripts/order.ts";
 
 const [designPath, outPath] = process.argv.slice(2);
 if (!outPath) {
@@ -13,6 +14,5 @@ const { audit: _, images: __, ...d } = design;
 delete d.meta.key_points;
 delete d.meta.audience;
 for (const s of d.scenes) for (const k of HIDDEN) delete s[k];
-refuseBaseWrite(outPath);
 writeFileSync(outPath, `${JSON.stringify(d, null, 1)}\n`);
 console.log(`題「${d.meta.title}」 ${d.scenes.length}場面 → ${outPath}`);

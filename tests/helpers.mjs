@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
 import { plugin } from "./plugin.mjs";
@@ -113,44 +114,17 @@ export const fakeRenderer = (project) => {
   /** 絵の文を読むのには、本物の構文解析が要る。土台に入っていれば借りる */
   if (existsSync(typescript)) writeFileSync(join(lib, "typescript/index.js"), `module.exports = require(${JSON.stringify(typescript)});`);
   mkdirSync(join(lib, ".bin"), { recursive: true });
-  /** --sequence では、場面とコマの番号に、共通の部品・その場面の部品の行・道しるべの進みを足して「絵」にする。本番の分と単独の分は別に呼ばれる。FAKE_PAINT の「場面:コマ」は直した側の両方、FAKE_LATER は本番の分だけを違う絵にする */
+  /** --sequence と .wav の書き出しは、部品を実際に動かす。ほかは MP4 の代わりの中身を置くだけ */
   tool(
     join(lib, ".bin/remotion"),
-    `const fs = process.getBuiltinModule("fs");
-const { basename, dirname, join } = process.getBuiltinModule("path");
-const args = process.argv.slice(2);
-const [, entry, , out] = args;
-const draw = async () => {
-  const base = dirname(dirname(entry));
-  const film = basename(entry, ".tsx").replace(/\\.alone$/, "");
-  const alone = entry.endsWith(".alone.tsx");
-  const read = (path) => JSON.parse(fs.readFileSync(join(base, path), "utf8"));
-  const { timeline } = await import(join(base, "src/parts/timeline.ts"));
-  const original = base.endsWith(join(".film", "base"));
-  const marks = (name) => (original ? [] : (process.env[name] ?? "").split(","));
-  const [painted, later] = [marks("FAKE_PAINT"), marks("FAKE_LATER")];
-  /** FAKE_CLOCK の場面は、始まるコマを絵に出す。FAKE_DURING は、元を描く間に起こる書き換え（写す元と先） */
-  const clock = Number(process.env.FAKE_CLOCK);
-  if (original && process.env.FAKE_DURING) fs.copyFileSync(...process.env.FAKE_DURING.split("\\n"));
-  fs.mkdirSync(out, { recursive: true });
-  const scenes = timeline(read("src/films/" + film + "/design.json"), read("public/voice/" + film + "/manifest.json"), 30);
-  const text = (path) => fs.readFileSync(join(base, path), "utf8");
-  const parts = fs.readdirSync(join(base, "src/parts")).sort().map((f) => text("src/parts/" + f)).join("");
-  const figures = text("src/films/" + film + "/figures.tsx");
-  const shows = figures.match(/show: \\{ scene: (\\d+)/)?.[1];
-  if (shows && !scenes.some((s) => s.id === Number(shows))) throw new Error("道しるべ: 場面" + shows + " が無い");
-  const moves = [...(figures.match(/ at: \\{([^}]*)\\}/)?.[1] ?? "").matchAll(/(\\d+):/g)].map(([, id]) => Number(id));
-  /** 部品の書き方だけの違いは、本物の描画でも絵を変えないので、文を囲む括弧は外す */
-  const figureOf = (id) => (figures.split("\\n").find((l) => l.startsWith("const S" + id + ":")) ?? "").replace(/\\{"([^"]*)"\\}/g, "$1");
-  const road = (i) => scenes.slice(0, i + 1).filter((s) => moves.includes(s.id)).map((s) => s.id).join();
-  for (const [i, s] of scenes.entries())
-    for (let k = 0; k < s.length; k++) {
-      const differs = painted.includes(s.id + ":" + k) || (!alone && later.includes(s.id + ":" + k));
-      fs.writeFileSync(join(out, "element-" + String(s.from + k).padStart(6, "0") + ".png"), s.id + ":" + k + (s.id === clock && k < 14 ? "@" + s.from : "") + (differs ? " painted" : "") + parts + figureOf(s.id) + road(i));
-    }
-};
+    `const args = process.argv.slice(2);
+const fs = process.getBuiltinModule("fs");
 if (process.env.FAKE_ARGS) fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(args) + "\\n");
-if (args.includes("--sequence")) draw();
+const out = args[3];
+if (args.includes("--sequence") || out.endsWith(".wav"))
+  import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "fake-render.mjs")).href)})
+    .then((m) => m.draw(args, ${JSON.stringify(typescript)}))
+    .catch((e) => { console.error("Error: " + e.message); process.exit(1); });
 else fs.writeFileSync(out, "raw");`,
   );
   const bin = join(project, "fake-bin");

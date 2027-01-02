@@ -1,10 +1,10 @@
 /** 直しの作業フォルダを作る。job.ts の start は新しい注文の順番を持つので、写すのと外すのは分ける */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { FPS } from "../src/parts/timeline.ts";
 import type { Design, Progress } from "./design.ts";
-import { filesIn, paths, readJson, root, scenesOf, writeWhole } from "./film.ts";
+import { filesIn, paths, readJson, root, scenesOf, sharedIn, writeWhole } from "./film.ts";
 import { orderSha } from "./gate.ts";
 import type { Decision, Difference } from "./order.ts";
 import { type Drawing, draw, movedScenes } from "./pictures.ts";
@@ -20,19 +20,15 @@ const copy = (from: string, to: string) => {
   mkdirSync(dirname(to), { recursive: true });
   writeWhole(to, bytes);
 };
-const shared = (base: string) =>
-  filesIn(join(base, "src"))
-    .filter((f) => relative(join(base, "src"), f).split(sep)[0] !== "films")
-    .map((f) => relative(base, f));
 
 /** 元の作業フォルダは読むだけ。元に無い部品が残ると、書き出しに使う物が元と違ってしまうので、よける */
 export const copyBase = (film: string, dir: string) => {
   const there = paths(film, dir);
-  const files = [...shared(dir), ...[there.src, there.voice, there.images].flatMap(filesIn).map((f) => relative(dir, f)), ...FILES.filter((f) => existsSync(join(dir, f)))];
+  const files = [...sharedIn(dir), ...[there.src, there.voice, there.images].flatMap(filesIn).map((f) => relative(dir, f)), ...FILES.filter((f) => existsSync(join(dir, f)))];
   const skipped = relative(dir, there.progress);
   for (const f of files) if (f !== skipped) copy(join(dir, f), join(root, f));
   const aside = join(root, "previous", `parts-${Date.now()}`);
-  for (const f of shared(root).filter((f) => !files.includes(f))) {
+  for (const f of sharedIn(root).filter((f) => !files.includes(f))) {
     mkdirSync(dirname(join(aside, f)), { recursive: true });
     renameSync(join(root, f), join(aside, f));
   }
@@ -68,7 +64,7 @@ const drawnDifferently = (film: string, original: Drawing, browser: string) => {
     const now = draw(film, root, browser);
     const left = new Set(now.scenes.map((s) => s.id));
     const moved = movedScenes(original, now, new Set(original.scenes.map((s) => s.id).filter((id) => !left.has(id))));
-    return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべが変わる` : null;
+    return moved.length ? `外すと、残りの場面${moved.join("・")}の絵か道しるべか音が変わる` : null;
   } catch (e) {
     /** 頼んだ人が読むので、描く道具の出力は、原因の行だけを返す */
     const said = (e as Error).message;
