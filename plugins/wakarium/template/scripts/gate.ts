@@ -41,9 +41,10 @@ const inside = (dir: string, path: string) => !relative(dir, path).startsWith(".
 /** この動画の絵を作るコード。ほかの動画のフォルダは除く */
 const codeOf = (film: string, base = root) => filesIn(join(base, "src")).filter((f) => /\.[jt]sx?$|\.css$/.test(f) && (inside(paths(film, base).src, f) || !inside(filmsIn(base), f)));
 /** コードが相対の場所で読み込む物を、[読む側, 読まれる側] で並べる */
-/** 読み込みの書き方でなく引用符の中の相対の場所を全部拾う。間にコメントを挟んでも落ちない */
-const RELATIVE = /(?:from|import|require)\s*\(?\s*["'](\.\.?)["']|(["'`])(\.\.?\/[^"'`\n]*)\2/g;
-export const importsIn = (files: string[]) => files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(RELATIVE)].map((m) => [f, resolve(dirname(f), m[1] ?? m[3])]));
+const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
+/** コメントは先に除く。中の例まで読み込みに数えるのと、間に挟んだコメントで見落とすのを防ぐ */
+const uncommented = (text: string) => text.replace(TEXT_OR_COMMENT, (_, quoted, template) => quoted ?? template ?? " ");
+export const importsIn = (files: string[]) => files.flatMap((f) => [...uncommented(readFileSync(f, "utf8")).matchAll(/(?:from|import|require)\s*\(?\s*["'`](\.[^"'`\n]*)["'`]/g)].map(([, to]) => [f, resolve(dirname(f), to)]));
 
 /** 書き出しに使う物の全部。1つでも変われば、前の検査と MP4 は古い */
 export const inputsOf = (film: string, base = root) => {
@@ -55,8 +56,8 @@ export const inputsOf = (film: string, base = root) => {
   return sha(...[...used].flatMap((f) => [relative(base, f), readFileSync(f)]));
 };
 
-/** 描く部品の版。inputsOf に足すと、版を記録していない前の動画が全部古くなるので分ける */
-export const partsOf = (base: string) => sha(...["package.json", "pnpm-lock.yaml"].flatMap((f) => (existsSync(join(base, f)) ? [f, readFileSync(join(base, f))] : [])));
+/** 描く部品の版と描画の設定。inputsOf に足すと、版を記録していない前の動画が全部古くなるので分ける */
+export const partsOf = (base: string) => sha(...["package.json", "pnpm-lock.yaml", "remotion.config.ts", "tsconfig.json"].flatMap((f) => (existsSync(join(base, f)) ? [f, readFileSync(join(base, f))] : [])));
 /** 版の控えが無い動画は、前の道具で書き出した物なので照らせない */
 export const sameAsMade = (film: string, dir: string) => {
   const { made } = paths(film, dir);
@@ -146,7 +147,6 @@ const checkVoice = (film: string) => {
   return null;
 };
 
-const TEXT_OR_COMMENT = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(`(?:\\.|[^`\\])*`)|\/\/.*|\/\*[\s\S]*?\*\//g;
 const DRAWS = /<(?:img|image)\b|[<.{,=]\s*Img\b|\bstaticFile\s*(?:\(|as\b)/;
 /** タグだけを見ると、createElement などで描いた、了承の無い画像が通ってしまう */
 const IMAGE_PATH = /^["'`](?:data:image\/|\S*\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#]\S*)?["'`]$)/i;
@@ -259,8 +259,8 @@ export const changedSince = (film: string, dir: string, fixes: Fix[], base = roo
   const found = compared(film, dir, fixes, base);
   if (!found) return null;
   const { pictures } = readProgress(film);
-  const seen = pictures?.of === inputsOf(film, base) ? pictures.changed : [];
-  return { ...found, changed: [...new Set([...found.changed, ...seen])].sort((a, b) => a - b) };
+  const seen = pictures?.of === inputsOf(film, base) ? pictures : null;
+  return { ...found, changed: [...new Set([...found.changed, ...(seen?.changed ?? [])])].sort((a, b) => a - b), still: seen?.still ?? [] };
 };
 
 export const checkKept = (film: string, base = root) => {
@@ -270,6 +270,8 @@ export const checkKept = (film: string, base = root) => {
   const from = paths(film, dir);
   if (!sameAsMade(film, dir)) return "直しの元の設計図か声か絵か部品の版が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
   if (voiceKey(readJson<Design>(paths(film, base).design).meta.voice) !== voiceKey(readJson<Design>(from.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
+  /** 描画は、元も直した物もこの作業フォルダの設定で描くので、違いは絵の比較に出ない */
+  if (partsOf(root) !== partsOf(dir)) return "描く部品の版か描画の設定が、元の動画と違う\n次: package.json・pnpm-lock.yaml・remotion.config.ts・tsconfig.json を元のとおりに戻す";
   const found = changedSince(film, dir, fixes, base);
   if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";
   if (found.changed.length) return `指していない場面が変わった: 場面${found.changed.join("・")}\n次: その場面の字・声・画像・絵と、場面どうしで共有する部品を、元のとおりに戻す`;
@@ -280,7 +282,7 @@ export const checkKept = (film: string, base = root) => {
     const excused = said.some((d) => d.field === `fixes.${id}.${how}` && d.ref === id);
     if (how === "remove") {
       if (excused !== found.after.has(id)) out.push(excused ? `場面${id} は、外さなかったと書いたのに無い` : `場面${id} を外す直しが入っていない`);
-    } else if (!excused && found.before.get(id) === found.after.get(id)) out.push(`場面${id} の直し（${how}）が入っていない`);
+    } else if (!excused && (found.before.get(id) === found.after.get(id) || found.still.includes(id))) out.push(`場面${id} の直し（${how}）が入っていない`);
   }
   return out.length ? `頼まれた直しと合わない: ${out.join("、")}\n次: 直すか、直さない理由を differences.json に書く（field は fixes.<番号>.<直し方>、ref は場面の番号）` : null;
 };

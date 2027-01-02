@@ -8,8 +8,8 @@ import type { Design, Manifest } from "./design.ts";
 import { filesIn, paths, readJson, root, writeEntry } from "./film.ts";
 import { sha } from "./gate.ts";
 
-/** frames は本番のとおりのコマ、alone は場面を1つずつ描いたコマ */
-export type Drawing = { scenes: TimedScene[]; frames: string[]; alone: string[] };
+/** frames は本番のとおりのコマ、alone は場面を1つずつ描いたコマ、voices は場面ごとの声と鳴る時刻 */
+export type Drawing = { scenes: TimedScene[]; frames: string[]; alone: string[]; voices: string[] };
 
 /** 書き出しと見比べが、途中で直されても同じ中身を描くように、別の場所に写して固める */
 export const frozen = (film: string, from: string, name: string) => {
@@ -81,7 +81,9 @@ export const draw = (film: string, base: string, browser: string): Drawing => {
   writeEntry(film, base);
   const scenes = timeline(readJson<Design>(paths(film, base).design), readJson<Manifest>(paths(film, base).manifest), FPS);
   const total = totalFrames(scenes);
-  return { scenes, frames: shoot(paths(film, base).entry, base, browser, total), alone: shoot(aloneEntry(film, base), base, browser, total) };
+  const { voice } = paths(film, base);
+  const voices = scenes.map((s) => sha(JSON.stringify(s.lines.map(({ from, to, file }) => [from, to, sha(readFileSync(join(voice, file)))]))));
+  return { scenes, voices, frames: shoot(paths(film, base).entry, base, browser, total), alone: shoot(aloneEntry(film, base), base, browser, total) };
 };
 
 /** 道しるべの点の移動は、前の場面の終わりに始まると、次の場面の初めにこの秒まで残る */
@@ -102,3 +104,11 @@ export const movedScenes = (old: Drawing, now: Drawing, except: Set<number>) => 
   });
   return moved.sort((x, y) => x - y);
 };
+
+/** ids のうち、単独で描いた絵も声も元と同じ場面。コードの書き方だけを変えても、直したことにしない */
+export const stillScenes = (old: Drawing, now: Drawing, ids: number[]) =>
+  ids.filter((id) => {
+    const [i, j] = [old.scenes.findIndex((s) => s.id === id), now.scenes.findIndex((s) => s.id === id)];
+    const [a, b] = [old.scenes[i], now.scenes[j]];
+    return Boolean(a && b && a.length === b.length && old.voices[i] === now.voices[j]) && Array.from({ length: a.length }, (_, k) => k).every((k) => old.alone[a.from + k] === now.alone[b.from + k]);
+  });

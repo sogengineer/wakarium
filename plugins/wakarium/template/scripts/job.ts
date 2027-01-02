@@ -289,7 +289,7 @@ const checkBase = (film: string, order: ReviseOrder, fail: Fail) => {
   if (film !== found.film) no(`直しでは、動画の名前を元と同じ「${found.film}」にする`);
   const counting = (base: string) => textOf(join(base, "src/parts/timeline.ts"));
   if (counting(dir) !== counting(root)) no("作った時と秒の数え方が違う。新しい注文にする");
-  if (!sameAsMade(film, dir)) no("元の動画を書き出した後に、設計図か声か絵のコードか部品の版が変わっている");
+  if (!sameAsMade(film, dir)) no("元の動画を書き出した後に、設計図か声か絵のコードか描画の設定か部品の版が変わっている");
   const checked = spawnSync(process.execPath, [join(root, "scripts/check-design.ts"), paths(film, dir).design], { encoding: "utf8" });
   if (checked.status !== 0) no(`元の動画が、今の決まりに合わない。新しい注文にする\n${(checked.stdout + checked.stderr).trim()}`);
 };

@@ -8,7 +8,7 @@ import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
 import { checkKept, inputsOf, record as keep, notesOf, orderSha, partsOf, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
-import { conditions, draw, frozen, movedScenes } from "./pictures.ts";
+import { conditions, draw, frozen, movedScenes, stillScenes } from "./pictures.ts";
 import { madeResult } from "./result.ts";
 import { PRIVATE } from "./rules.ts";
 import { pointedBy } from "./scene-sha.ts";
@@ -141,7 +141,7 @@ if (revised) {
     revised.fixes,
     now.scenes.map((s) => s.id),
   );
-  keep(film, "pictures", { of: inputs, changed: movedScenes(old, now, pointed) });
+  keep(film, "pictures", { of: inputs, changed: movedScenes(old, now, pointed), still: stillScenes(old, now, [...pointed]) });
 }
 const unchanged = () => {
   if (inputsOf(film) === inputs && partsOf(root) === parts && notesOf(film) === notes) return;

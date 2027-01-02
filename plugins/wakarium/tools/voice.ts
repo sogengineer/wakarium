@@ -201,6 +201,9 @@ const make = async () => {
   if (voice && !pointed) await sameEngine(voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);
+  /** 声は番号ごとに1ファイルなので、重なると指していない場面の声に上書きする */
+  const twice = lines.filter((l, i) => lines.findIndex((o) => o.line_id === l.line_id) !== i).map((l) => l.line_id);
+  if (pointed && twice.length) stop(`止めた: 文の番号が重なっている: ${[...new Set(twice)].join(",")}\n次: check-design.ts で設計図を直す`);
   const out = opt.out;
   const kept = new Map(pointed || opt.only ? readManifest(out).lines.map((l): [string, ManifestLine] => [l.line_id, l]) : []);
   const differs = (l: Design["scenes"][number]["lines"][number]) => kept.get(l.line_id)?.speech !== l.speech || kept.get(l.line_id)?.caption !== l.caption;

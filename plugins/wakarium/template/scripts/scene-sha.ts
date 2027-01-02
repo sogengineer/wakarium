@@ -134,8 +134,11 @@ const touchesShared = (ts: Ts, node: Node, shared: (name: string) => boolean): b
   return visit(node);
 };
 
+/** 型とコメントを落とし、改行で切れる文を分けた、実際に動くコードにして読む。書いた字のままだと取り違える */
+const emitted = (ts: Ts, file: string) => ts.transpileModule(textOf(file), { fileName: file, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve, removeComments: true } }).outputText;
+
 const parse = (ts: Ts, file: string): Module => {
-  const source = ts.createSourceFile(file, textOf(file), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(`${file}.jsx`, emitted(ts, file), ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
   const m: Module = { file, source, declared: new Map(), imported: new Map(), exported: new Map(), stars: [], onLoad: [], loadedSpecs: [] };
   const declare = (name: string, node: Node) => m.declared.set(name, [...(m.declared.get(name) ?? []), node]);
   const bound = (name: Node): string[] => (ts.isIdentifier(name) ? [name.text] : ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name) ? name.elements.flatMap((e) => (ts.isBindingElement(e) ? bound(e.name) : [])) : []);

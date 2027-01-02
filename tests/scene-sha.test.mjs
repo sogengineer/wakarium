@@ -106,6 +106,8 @@ const DRAWING = {
   使わない共有の部品: ["src/parts/shapes.tsx", "size = 48", "size = 40", []],
   使う共有の部品: ["src/parts/shapes.tsx", "borderRadius: 22", "borderRadius: 2", [3]],
   コメントと空白: [FIGURES, "const One: FC = () => <div>一の絵</div>;", "/* 覚え書き */\nconst One: FC = () =>    <div>一の絵{/* 中の覚え書き */}</div>; // 末尾", []],
+  型の書き方だけ: [FIGURES, "const Two: FC = () =>", "const Two = (): null | unknown =>", []],
+  returnの後の改行: [FIGURES, "const Five: FC = () => <div>五の絵</div>;", "const Five: FC = () => {\n  return\n  <div>五の絵</div>;\n};", [5]],
   全体の組み立て: ["src/parts/Film.tsx", "top: 920", "top: 900", IDS],
   部品の版: ["package.json", '"react": "19.2.0"', '"react": "19.2.1"', IDS],
 };

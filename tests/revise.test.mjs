@@ -699,6 +699,52 @@ require("node:module").syncBuiltinESMExports();
     assert.deepEqual(contents(first), before);
   }));
 
+test("元の動画を書き出した後に描画の設定が変わっていれば、作業を始めない", () =>
+  engine(async (url, asked) => {
+    give();
+    await spoiled(
+      join(first, "remotion.config.ts"),
+      (t) => `${t}\n// 変えた\n`,
+      async () => assert.match((await start(url)).message, /描画の設定か部品の版が変わっている/),
+    );
+    assert.deepEqual(asked, []);
+  }));
+
+test("指した場面の絵も声も元と同じなら、コードの書き方が違っても、直したと言わない", () =>
+  engine(async (url) => {
+    const project = await newProject("same-picture");
+    give((o) => (o.fixes = [{ scene_id: 5, how: "picture", note: null }]));
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      edit(paths(film, project).figures, "<div>絵5番</div>", '<div>{"絵5番"}</div>');
+      assert.equal((await voice(project, url)).code, 0);
+      decide(project, "fixes.5.picture", "書き方を変えた");
+      await assert.rejects(finish(project), /場面5 の直し（picture）が入っていない/);
+    });
+  }));
+
+test("文の番号が重なっていれば、直しでは声を1つも作らない", () =>
+  engine(async (url, asked) => {
+    const project = await newProject("twice");
+    give();
+    await within(envFor(project, url), async () => {
+      await begin(project);
+      const before = wavs(project);
+      change(paths(film, project).design, (d) => sceneOf(d, 5).lines.push({ ...sceneOf(d, 2).lines[0], speech: "別の読み" }));
+      const told = await voice(project, url);
+      assert.notEqual(told.code, 0, told.out);
+      assert.match(told.out, /文の番号が重なっている: s02-1/);
+      assert.equal(calls(asked), 0);
+      assert.deepEqual(wavs(project), before);
+    });
+  }));
+
+test("コメントに書いた例は、読み込む物に数えない", () => {
+  const file = join(work, "example.tsx");
+  put(file, '// 例は import "../demo/figures"\n/* from "./old" */\nexport const note = "../demo/figures";\n');
+  assert.deepEqual(gate.importsIn([file]), []);
+});
+
 test("直しだけの手順は、新しい注文と注文の無い使い方の一覧に出ない", async () => {
   const name = /指していない場面/;
   await within(envFor(first, ""), async () => {
