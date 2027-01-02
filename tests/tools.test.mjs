@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { beats, secondsOf } from "../plugins/wakarium/template/scripts/beats.ts";
-import { checker, design, engine, extra, node, picture, run, sample, whole, work } from "./helpers.mjs";
+import { checker, design, engine, extra, node, picture, run, sample, triedWav, whole, work } from "./helpers.mjs";
 
 const check = async (d, { more = [], banned } = {}) => {
   const path = join(mkdtempSync(join(work, "design-")), "design.json");
@@ -379,8 +379,8 @@ test("声の一覧・聞き比べ・全部の文を、エンジンに頼む", ()
     assert.match(early.out, /利用者が選んだ声が、設計図にまだ無い/);
     const tried = await run("voice.ts", "try", "--url", url, "--design", path, "--line", "s02-1", "--speaker", "7,8", "--speed", "1.1", "--out", join(work, "try"));
     assert.equal(tried.code, 0, tried.out);
-    assert.ok(existsSync(join(work, "try/voice-8-x1.1.wav")));
-    assert.equal((await run("voice.ts", "pace", "--url", url, "--design", path, "--picked", join(work, "try/voice-7-x1.1.wav"))).code, 0);
+    assert.ok(existsSync(triedWav(join(work, "try"), { speaker: "8", speed: 1.1, engine: "にせ 1.0" })));
+    assert.equal((await run("voice.ts", "pace", "--url", url, "--design", path, "--picked", triedWav(join(work, "try"), { speaker: "7", speed: 1.1, engine: "にせ 1.0" }))).code, 0);
     const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
     assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1.1, "にせ 1.0"]);
     assert.ok(Math.abs(voice.beats_per_sec - 8.8) < 0.1);
@@ -618,6 +618,111 @@ test("作り直しの片付けは道具が作った古い音だけを消し、�
     for (const name of own) assert.equal(readFileSync(join(out, name), "utf8"), "聞き比べ用", name);
     assert.ok(!existsSync(join(out, old)), old);
     matching(out);
+  }));
+
+const twoEngines = (first, second, use) => engine((a) => engine((b) => use(a, b), second), first);
+const tryInto = async (url, dir) => {
+  const { code, out } = await run("voice.ts", "try", "--url", url, "--design", join(sample, "design.json"), "--line", "s02-1", "--speaker", "7", "--out", dir);
+  assert.equal(code, 0, out);
+  return out.trim();
+};
+const wavs = (dir) => readdirSync(dir).filter((f) => f.endsWith(".wav"));
+const unpicked = (name) => {
+  const path = join(work, name);
+  writeFileSync(path, JSON.stringify(design()));
+  return path;
+};
+const paceWith = (url, path, picked) => run("voice.ts", "pace", "--url", url, "--design", path, "--picked", picked);
+/** 出す行の、ファイルの場所 */
+const fileOf = (line) => line.slice(0, line.indexOf(" エンジン: "));
+
+test("別のエンジンの同じ番号の声は両方残り、先の声を選べば先のエンジンだけが通る", () =>
+  twoEngines({}, { version: () => "2.0", pace: 4 }, async (a, b) => {
+    const dir = join(work, "both");
+    await tryInto(a, dir);
+    const first = join(dir, wavs(dir)[0]);
+    const before = readFileSync(first);
+    await tryInto(b, dir);
+    assert.equal(wavs(dir).length, 2);
+    assert.deepEqual(readFileSync(first), before);
+    const path = unpicked("both.json");
+    const wrong = await paceWith(b, path, first);
+    assert.equal(wrong.code, 2, wrong.out);
+    assert.match(wrong.out, /にせ 1\.0.*にせ 2\.0/);
+    assert.equal((await paceWith(a, path, first)).code, 0);
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).meta.voice.engine, "にせ 1.0");
+  }));
+
+test("聞き比べの出す行だけで、ファイルとエンジンと声の番号が分かる", () =>
+  twoEngines({ uuid: "aaaaaaaa-1" }, { version: () => "2.0" }, async (a, b) => {
+    const dir = join(work, "shown");
+    for (const [url, label, version] of [
+      [a, "にせ 1.0（識別子 aaaaaaaa-1）", "にせ 1.0"],
+      [b, "にせ 2.0", "にせ 2.0"],
+    ]) {
+      const line = await tryInto(url, dir);
+      const file = triedWav(dir, { speaker: "7", engine: version });
+      assert.ok(line.startsWith(`${file} エンジン: ${label} 声: 7 `), line);
+    }
+  }));
+
+test("同じエンジンの声の作り直しは、間に別のエンジンを挟んでも1つにまとまる", () =>
+  twoEngines({}, { version: () => "2.0" }, async (a, b) => {
+    const dir = join(work, "again");
+    const first = fileOf(await tryInto(a, dir));
+    await tryInto(b, dir);
+    assert.equal(fileOf(await tryInto(a, dir)), first);
+    assert.equal(wavs(dir).length, 2);
+  }));
+
+test("前の版の名の聞き比べの声も選べて、新しく作っても変わらない", () =>
+  engine(
+    async (url) => {
+      const dir = join(work, "old");
+      mkdirSync(dir);
+      const old = join(dir, "voice-7-x1.wav");
+      await tryInto(url, join(work, "old-source"));
+      const made = readFileSync(triedWav(join(work, "old-source"), { speaker: "7", engine: "にせ 1.0" }));
+      const record = JSON.stringify({ speaker: "7", speed: 1, engine: "にせ 1.0" });
+      writeFileSync(old, made);
+      writeFileSync(`${old}.json`, record);
+      const path = unpicked("old.json");
+      const paced = await paceWith(url, path, old);
+      assert.equal(paced.code, 0, paced.out);
+      const { voice } = JSON.parse(readFileSync(path, "utf8")).meta;
+      assert.deepEqual([voice.speaker, voice.speed, voice.engine], ["7", 1, "にせ 1.0"]);
+      assert.equal(voice.engine_uuid, undefined);
+      await tryInto(url, dir);
+      assert.equal(wavs(dir).length, 2);
+      assert.deepEqual(readFileSync(old), made);
+      assert.equal(readFileSync(`${old}.json`, "utf8"), record);
+    },
+    { uuid: "aaaaaaaa-1" },
+  ));
+
+test("名と版が同じで識別子の違うエンジンは、声が両方残り、違う方では止まる", () =>
+  twoEngines({ uuid: "aaaaaaaa-1" }, { uuid: "aaaaaaaa-2" }, async (a, b) => {
+    const dir = join(work, "same-name");
+    const [first, second] = [await tryInto(a, dir), await tryInto(b, dir)];
+    assert.equal(wavs(dir).length, 2);
+    assert.match(first, /識別子 aaaaaaaa-1）/);
+    assert.match(second, /識別子 aaaaaaaa-2）/);
+    const path = unpicked("same-name.json");
+    const wrong = await paceWith(b, path, fileOf(first));
+    assert.equal(wrong.code, 2, wrong.out);
+    assert.match(wrong.out, /識別子 aaaaaaaa-1）.*識別子 aaaaaaaa-2）/);
+    assert.equal((await paceWith(a, path, fileOf(first))).code, 0);
+    const make = await run("voice.ts", "make", "--url", b, "--design", path, "--out", join(work, "same-name-voice"));
+    assert.equal(make.code, 2, make.out);
+    assert.match(make.out, /いまのエンジン/);
+  }));
+
+test("読める字にすると同じ名になるエンジンでも、声は両方残る", () =>
+  twoEngines({ brand: "に せ" }, { brand: "に/せ" }, async (a, b) => {
+    const dir = join(work, "alike");
+    await tryInto(a, dir);
+    await tryInto(b, dir);
+    assert.equal(wavs(dir).length, 2);
   }));
 
 test("エンジンが起きていなければ、そう言って止まる", async () => {
