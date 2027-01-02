@@ -3,12 +3,13 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FPS, type TimedScene, timeline, totalFrames } from "../src/parts/timeline.ts";
+import { FPS, LEAD_SEC, type TimedScene, timeline, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Manifest } from "./design.ts";
 import { filesIn, paths, readJson, root, writeEntry } from "./film.ts";
 import { sha } from "./gate.ts";
 
-export type Drawing = { scenes: TimedScene[]; frames: string[] };
+/** frames は本番のとおりのコマ、alone は場面を1つずつ描いたコマ */
+export type Drawing = { scenes: TimedScene[]; frames: string[]; alone: string[] };
 
 /** 書き出しと見比べが、途中で直されても同じ中身を描くように、別の場所に写して固める */
 export const frozen = (film: string, from: string, name: string) => {
@@ -21,12 +22,12 @@ export const frozen = (film: string, from: string, name: string) => {
   return to;
 };
 
-/** 本番の入口で描くと、前の場面の絵が重なる所は比べられない。道しるべだけは全場面の続きで描く */
-const aloneEntry = (film: string, base: string) => {
-  const entry = join(base, ".film", `${film}.alone.tsx`);
+/** 本番は前の部品をもう一度呼ぶので、同じ順で描く。重なる所の自分の絵は、後半の単独の描画で比べる */
+const comparedEntry = (film: string, base: string) => {
+  const entry = join(base, ".film", `${film}.compare.tsx`);
   writeFileSync(
     entry,
-    `import { AbsoluteFill, Composition, registerRoot, useCurrentFrame } from "remotion";
+    `import { AbsoluteFill, Composition, registerRoot, Sequence, useCurrentFrame } from "remotion";
 import voice from "../public/voice/${film}/manifest.json";
 import script from "../src/films/${film}/design.json";
 import * as drawn from "../src/films/${film}/figures";
@@ -51,7 +52,18 @@ const Alone = () => {
     </>
   );
 };
-registerRoot(() => <Composition id="Film" component={Alone} width={1920} height={1080} fps={FPS} durationInFrames={totalFrames(scenes)} />);
+const total = totalFrames(scenes);
+const Compared = () => (
+  <>
+    <Sequence durationInFrames={total}>
+      <Film scenes={scenes} figures={figures} voiceDir="voice/${film}" roadmap={roadmap} />
+    </Sequence>
+    <Sequence from={total}>
+      <Alone />
+    </Sequence>
+  </>
+);
+registerRoot(() => <Composition id="Film" component={Compared} width={1920} height={1080} fps={FPS} durationInFrames={total * 2} />);
 `,
   );
   return entry;
@@ -63,14 +75,15 @@ export const draw = (film: string, base: string, browser: string): Drawing => {
   try {
     writeEntry(film, base);
     const how = ["--sequence", "--image-format=png", "--concurrency=1", "--scale=0.5", "--bundle-cache=false", "--log=error"];
-    const args = ["render", aloneEntry(film, base), "Film", out, ...how, `--public-dir=${join(base, "public")}`, `--browser-executable=${browser}`];
+    const args = ["render", comparedEntry(film, base), "Film", out, ...how, `--public-dir=${join(base, "public")}`, `--browser-executable=${browser}`];
     const r = spawnSync(join(root, "node_modules/.bin/remotion"), args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
     if (r.status !== 0) throw new Error(`見比べる絵を書き出せない\n${(r.error?.message || r.stderr || r.stdout).slice(-1500)}`);
     const frames = filesIn(out).map((f) => sha(readFileSync(f)));
     const scenes = timeline(readJson<Design>(paths(film, base).design), readJson<Manifest>(paths(film, base).manifest), FPS);
     /** 足りないまま比べると、両方に無いコマが「同じ」になる */
-    if (frames.length !== totalFrames(scenes)) throw new Error(`見比べる絵が ${frames.length}コマしか書き出せない（${totalFrames(scenes)}コマ要る）`);
-    return { scenes, frames };
+    const total = totalFrames(scenes);
+    if (frames.length !== total * 2) throw new Error(`見比べる絵が ${frames.length}コマしか書き出せない（${total * 2}コマ要る）`);
+    return { scenes, frames: frames.slice(0, total), alone: frames.slice(total) };
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -80,9 +93,14 @@ export const draw = (film: string, base: string, browser: string): Drawing => {
 export const movedScenes = (old: Drawing, now: Drawing, except: Set<number>) => {
   const ids = [...new Set([...old.scenes, ...now.scenes].map((s) => s.id))].filter((id) => !except.has(id));
   const moved = ids.filter((id) => {
-    const [a, b] = [old.scenes.find((s) => s.id === id), now.scenes.find((s) => s.id === id)];
+    const [i, j] = [old.scenes.findIndex((s) => s.id === id), now.scenes.findIndex((s) => s.id === id)];
+    const [a, b] = [old.scenes[i], now.scenes[j]];
     if (!a || !b || a.length !== b.length) return true;
-    return Array.from({ length: a.length }, (_, k) => k).some((k) => old.frames[a.from + k] !== now.frames[b.from + k]);
+    const [p, q] = [old.scenes[i - 1]?.id, now.scenes[j - 1]?.id];
+    /** 前の場面を直すか外すと、重なる間の本番の絵は違って当たり前 */
+    const covered = p !== q || except.has(p) ? Math.ceil(LEAD_SEC * FPS) : 0;
+    const differs = (x: string[], y: string[], k: number) => x[a.from + k] !== y[b.from + k];
+    return Array.from({ length: a.length }, (_, k) => k).some((k) => differs(old.alone, now.alone, k) || (k >= covered && differs(old.frames, now.frames, k)));
   });
   return moved.sort((x, y) => x - y);
 };

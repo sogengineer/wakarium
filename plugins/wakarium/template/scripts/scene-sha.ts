@@ -37,6 +37,23 @@ const reachable = (start: string) => {
   }
   return [...found].sort();
 };
+/** 同じ強さの CSS は後から読んだ指定が勝つので、読み込む順も残す。reachable は名前で並べ直している */
+const cssOrder = (starts: string[], base: string) => {
+  const seen = new Set<string>();
+  const order: string[] = [];
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, spec] of textOf(file).matchAll(/(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g)) {
+      const next = spec.startsWith(".") ? resolved(file, spec) : undefined;
+      if (next) visit(next);
+      else if (spec.endsWith(".css")) order.push(spec);
+    }
+    if (file.endsWith(".css")) order.push(relative(base, file));
+  };
+  for (const file of starts) visit(file);
+  return order;
+};
 const wholeFiles = (files: string[], base: string) => files.map((f) => [relative(base, f), textOf(f)]);
 
 /** コメントと空白の違いで変わらないように、コードの意味を持つ文字だけを並べる */
@@ -382,7 +399,12 @@ export const sceneShas = (film: string, base = root, typescriptFrom = root) => {
   };
   const common = orNull(() => {
     const locks = ["package.json", "pnpm-lock.yaml"].map((f) => join(base, f)).filter((f) => existsSync(f));
-    return { files: sha(JSON.stringify(wholeFiles([...reachable(join(base, "src/parts/FilmRoot.tsx")), ...locks], base))), figure: drawn(film, base, ids, typescriptFrom) };
+    const parts = join(base, "src/parts/FilmRoot.tsx");
+    const order = cssOrder(
+      [paths(film, base).figures, parts].filter((f) => existsSync(f)),
+      base,
+    );
+    return { files: sha(JSON.stringify([order, wholeFiles([...reachable(parts), ...locks], base)])), figure: drawn(film, base, ids, typescriptFrom) };
   });
   const scenes = orNull(() => timeline(plan, readJson<Manifest>(manifest), FPS));
   return new Map(ids.map((id) => [id, orNull(() => (common && scenes ? sha(JSON.stringify([common.files, shown(film, base, scenes[ids.indexOf(id)]), common.figure(id)])) : null))]));

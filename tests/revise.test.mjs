@@ -15,7 +15,7 @@ const load = (name) => import(pathToFileURL(join(second, name)));
 const gate = await load("scripts/gate.ts");
 const { sceneShas } = await load("scripts/scene-sha.ts");
 const { paths } = await load("scripts/film.ts");
-const { faults, HOWS } = await load("scripts/order.ts");
+const { delegated, faults, HOWS } = await load("scripts/order.ts");
 const film = "demo";
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const put = (path, value) => writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
@@ -569,8 +569,35 @@ test("指していない場面の声は、指定しても作り直さず、指�
       assert.match(forgot.out, /作り直す物に入っていない: s02-1/);
       assert.equal(calls(asked), 0);
       assert.deepEqual(wavs(project), before);
+
+      /** 出し先を元に取り違えても、元の声は書き換えない */
+      const base = contents(first);
+      change(paths(film, project).design, (d) => (sceneOf(d, 5).lines[0].speech = "別の読み"));
+      const astray = await run("voice.ts", "make", "--url", url, "--design", paths(film, project).design, "--out", source.voice);
+      assert.notEqual(astray.code, 0);
+      assert.match(astray.out, /直しの声の出し先が、この作業フォルダの物でない/);
+      assert.equal(calls(asked), 0);
+      assert.deepEqual(contents(first), base);
     });
   }));
+
+test("元の動画を書き出した後に部品の版が変わっていれば、作業を始めない", () =>
+  engine(async (url, asked) => {
+    give();
+    await spoiled(
+      join(first, "package.json"),
+      (t) => t.replace('"react": "19.2.0"', '"react": "19.2.1"'),
+      async () => assert.match((await start(url)).message, /部品の版が変わっている/),
+    );
+    assert.deepEqual(asked, []);
+  }));
+
+test("題の場面の言い方を直さなかったか、題を変えなければ、題の理由は要らない", () => {
+  const revise = { fixes: [{ scene_id: 1, how: "wording" }], target_sec: undefined, used_title: "架空の題" };
+  const order = { title: null, revise };
+  assert.deepEqual(delegated(order, { meta: { title: "架空の題" }, scenes: [] }), ["fixes.1.wording"]);
+  assert.deepEqual(delegated(order, { meta: { title: "別の題" }, scenes: [] }), ["fixes.1.wording", "title"]);
+});
 
 test("外すと決まりが壊れるか、残りの場面の絵が変わる場面は、外さずにわけを返す", () =>
   engine(async (url) => {
@@ -704,6 +731,13 @@ test("コードの字に出ない絵の違いも、書き出した絵を元と�
 
       const again = await script(project, "shots.ts", film, join(work, "frames"));
       assert.match(again.out, /指していない場面が変わった: 場面6・7\n/, "中身が同じままなら、撮り直しも止まる");
+
+      /** 前の部品をもう一度呼ぶ本番だけで違う絵も止める。直した場面5が重なる6の初めは、違って当たり前 */
+      extra.env = { ...extra.env, FAKE_PAINT: "", FAKE_LATER: "6:3,7:60" };
+      change(paths(film, project).progress, (p) => delete p.pictures);
+      const later = await script(project, "render.ts", film);
+      assert.notEqual(later.code, 0, later.out);
+      assert.match(later.out, /指していない場面が変わった: 場面7\n/);
     });
     assert.deepEqual(contents(first), before);
   }));

@@ -29,7 +29,7 @@ export type Order = {
   note: string | null;
   max_bytes: number;
   /** 直しの注文だけが持つ。場面の番号と見る人は、途中で変わっていないかを照らす元の値 */
-  revise?: ReviseOrder["base"] & { fixes: Fix[]; scene_ids: number[]; audience: Design["meta"]["audience"]; target_sec: Design["meta"]["target_sec"] };
+  revise?: ReviseOrder["base"] & { fixes: Fix[]; scene_ids: number[]; audience: Design["meta"]["audience"]; target_sec: Design["meta"]["target_sec"]; used_title: string };
 };
 export const HOWS = ["wording", "reading", "timing", "picture", "long", "remove"] as const;
 export type Fix = { scene_id: number; how: (typeof HOWS)[number]; note: string | null };
@@ -287,7 +287,7 @@ const revised = ({ version, order_id, kind, base, fixes, max_bytes }: ReviseOrde
     example: null,
     note: null,
     max_bytes,
-    revise: { ...base, fixes, scene_ids: design.scenes.map((s) => s.scene_id), audience, target_sec: design.meta.target_sec },
+    revise: { ...base, fixes, scene_ids: design.scenes.map((s) => s.scene_id), audience, target_sec: design.meta.target_sec, used_title: used.title },
   };
 };
 
@@ -346,9 +346,9 @@ const changedFromBase = ({ voice, audience }: Draft["meta"], order: Order) => {
 /** おまかせの欄のうち、エージェントが決めて理由を書く物。声と速さは、道具が決めるので入れない */
 export const delegated = (order: Order, design: Draft) => {
   if (order.revise) {
-    const { fixes, target_sec } = order.revise;
+    const { fixes, target_sec, used_title } = order.revise;
     const lowered = JSON.stringify(design.meta.target_sec) !== JSON.stringify(target_sec);
-    return [...fixes.map((f) => `fixes.${f.scene_id}.${f.how}`), ...(order.title === null ? ["title"] : []), ...(lowered ? ["length"] : [])];
+    return [...fixes.map((f) => `fixes.${f.scene_id}.${f.how}`), ...(order.title === null && design.meta.title !== used_title ? ["title"] : []), ...(lowered ? ["length"] : [])];
   }
   const open: [string, unknown][] = [
     ["audience.who", order.audience.who],

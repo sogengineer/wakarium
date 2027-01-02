@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { beats, paceOf } from "../template/scripts/beats.ts";
 import type { Design, Manifest, ManifestLine, Progress, SpokenVoice } from "../template/scripts/design.ts";
 import { DEFAULT_URL, EngineDown, engineAt, RATE, SAMPLE_TEXT, wavSeconds } from "../template/scripts/engine.ts";
-import { writeWhole } from "../template/scripts/film.ts";
+import { paths, writeWhole } from "../template/scripts/film.ts";
 import { FPS, layScene, outsideScene, SCENE_SEC } from "../template/src/parts/timeline.ts";
 
 const USAGE = `使い方（声のエンジンは先に起こしておく。口は VOICEVOX と同じ形の HTTP）:
@@ -165,6 +165,13 @@ const pointedScenes = (design: string) => {
   return new Set(job.pointed);
 };
 
+/** 出し先を取り違えると、元の動画の声を書き換える。直しでは、設計図と同じ作業フォルダの声だけに書く */
+const ownVoice = (design: string, out: string) => {
+  const src = dirname(resolve(design));
+  const { voice } = paths(basename(src), realpathSync(resolve(src, "../../..")));
+  if (!existsSync(out) || realpathSync(out) !== voice) stop(`止めた: 直しの声の出し先が、この作業フォルダの物でない: ${out}\n次: --out に ${voice} を指す`);
+};
+
 const make = async () => {
   if (!opt.design || !opt.out) stop(USAGE);
   const plan = readDesign(opt.design);
@@ -173,6 +180,7 @@ const make = async () => {
   const voice = opt.silent || !meta.voice ? null : { speaker: meta.voice.speaker, speed: meta.voice.speed, engine: meta.voice.engine };
   const pointed = pointedScenes(opt.design);
   if (pointed && opt.silent) stop("止めた: 直しでは、無音の声を作らない");
+  if (pointed) ownVoice(opt.design, opt.out);
   if (voice && !pointed) await sameEngine(voice);
   mkdirSync(opt.out, { recursive: true });
   const lines = scenes.flatMap((s) => s.lines);

@@ -53,6 +53,16 @@ export const inputsOf = (film: string, base = root) => {
   return sha(...[...used].flatMap((f) => [relative(base, f), readFileSync(f)]));
 };
 
+/** 描く部品の版。inputsOf に足すと、版を記録していない前の動画が全部古くなるので分ける */
+export const partsOf = (base: string) => sha(...["package.json", "pnpm-lock.yaml"].flatMap((f) => (existsSync(join(base, f)) ? [f, readFileSync(join(base, f))] : [])));
+/** 版の控えが無い動画は、前の道具で書き出した物なので照らせない */
+export const sameAsMade = (film: string, dir: string) => {
+  const { made } = paths(film, dir);
+  if (!existsSync(made)) return false;
+  const said = readJson<Made>(made);
+  return said.inputs === inputsOf(film, dir) && (said.parts ?? partsOf(dir)) === partsOf(dir);
+};
+
 /** 書き出した後に result.json へ写す物。絵は変わらないので、コマの指紋には入れない */
 export const notesOf = (film: string) => {
   const found = ["decisions.json", "differences.json", "unchecked.json"].map((f) => join(paths(film).src, f)).filter((f) => existsSync(f));
@@ -256,7 +266,7 @@ export const checkKept = (film: string, base = root) => {
   if (!order?.revise) return null;
   const { project_dir: dir, fixes } = order.revise;
   const from = paths(film, dir);
-  if (!existsSync(from.made) || readJson<Made>(from.made).inputs !== inputsOf(film, dir)) return "直しの元の設計図か声か絵が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
+  if (!sameAsMade(film, dir)) return "直しの元の設計図か声か絵か部品の版が、始めた後に変わった\n次: node scripts/job.ts start からやり直す";
   if (voiceKey(readJson<Design>(paths(film, base).design).meta.voice) !== voiceKey(readJson<Design>(from.design).meta.voice)) return "声か速さかエンジンが、元の動画と違う\n次: meta.voice を元に戻す。変えるなら、新しい注文にする";
   const found = changedSince(film, dir, fixes, base);
   if (!found) return "場面を見比べる値を作れない\n次: このフォルダで pnpm install をして、設計図と声がそろっているか見る";

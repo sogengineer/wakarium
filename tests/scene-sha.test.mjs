@@ -231,3 +231,15 @@ test("1つの const に並べた部品は、直した部品を使う場面だけ
     [1],
   );
 });
+
+test("CSS を読み込む順を入れ替えると、全部の場面が変わったと言う", { skip }, () => {
+  const add = (base, order) => {
+    for (const color of ["red", "blue"]) put(base, `src/films/demo/${color}.css`, `.x { color: ${color}; }`);
+    edit(base, FIGURES, 'import type { FC } from "react";', `import type { FC } from "react";\n${order.map((c) => `import "./${c}.css";`).join("\n")}`);
+  };
+  const before = copied((base) => add(base, ["blue", "red"]));
+  assert.deepEqual(
+    differs((base) => edit(base, FIGURES, 'import "./blue.css";\nimport "./red.css";', 'import "./red.css";\nimport "./blue.css";'), before),
+    IDS,
+  );
+});

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { FPS, totalFrames } from "../src/parts/timeline.ts";
 import type { Design, Made, Manifest } from "./design.ts";
 import { paths, readJson, root, scenesOf, stop, stopped } from "./film.ts";
-import { checkKept, inputsOf, record as keep, notesOf, orderSha, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
+import { checkKept, inputsOf, record as keep, notesOf, orderSha, partsOf, pass, RESULT, readProgress, shaOf, typecheck } from "./gate.ts";
 import { FAILURES, type Failure, failure, hold, release, writeResult, writeStatus } from "./job.ts";
 import { orderChanged, orderText, readOrder } from "./order.ts";
 import { draw, frozen, movedScenes } from "./pictures.ts";
@@ -41,6 +41,7 @@ typecheck(film);
 
 const { manifest, still, made, mp4: out, poster } = paths(film);
 const inputs = inputsOf(film);
+const parts = partsOf(root);
 const notes = notesOf(film);
 const scenes = scenesOf(film);
 const browser = browserPath();
@@ -64,7 +65,8 @@ const run = (cmd: string, args: string[]) => {
 const revised = order?.revise;
 const source = revised ? frozen(film, root, "now") : root;
 if (revised && inputsOf(film, source) !== inputs) stop("書き出している間に中身が変わった。もう一度流す", 1);
-const fromCopy = revised ? [`--public-dir=${join(source, "public")}`, "--bundle-cache=false"] : [];
+/** 直しは1ページで順に書き出す。分けて書き出すと、共有の値の書き換わり方が見比べる絵と違う */
+const fromCopy = revised ? [`--public-dir=${join(source, "public")}`, "--bundle-cache=false", "--concurrency=1"] : [];
 
 /** ここから MP4 を作り直すので、前の made を消す。残すと、途中で強制終了された後に読まれる */
 if (order) rmSync(RESULT, { force: true });
@@ -142,7 +144,7 @@ if (revised) {
   keep(film, "pictures", { of: inputs, changed: movedScenes(old, now, pointed) });
 }
 const unchanged = () => {
-  if (inputsOf(film) === inputs && notesOf(film) === notes) return;
+  if (inputsOf(film) === inputs && partsOf(root) === parts && notesOf(film) === notes) return;
   rmSync(out);
   stop("書き出している間に中身が変わったので、MP4 を消した。もう一度流す", 1);
 };
@@ -161,7 +163,7 @@ if (orderChanged()) {
   stop("書き出している間に注文が変わったので、MP4 を消した\n次: node scripts/job.ts start からやり直す", 1);
 }
 const { voice } = readJson<Manifest>(manifest).lines[0];
-const record: Made = { inputs, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha(), notes };
+const record: Made = { inputs, parts, mp4: shaOf(out), title: readJson<Design>(paths(film).design).meta.title, voice, at: new Date().toISOString(), order: orderSha(), notes };
 writeFileSync(made, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`使った物の指紋 → ${made}`);
 if (result) {
